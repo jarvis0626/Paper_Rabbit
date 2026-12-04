@@ -202,8 +202,8 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
             icon: const Icon(Icons.ios_share),
           ),
           IconButton(
-            tooltip: 'Search for papers',
-            onPressed: () => context.push('/search'),
+            tooltip: 'Find papers to add',
+            onPressed: () => context.go('/search'),
             icon: const Icon(Icons.add),
           ),
         ],
@@ -211,7 +211,7 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
       body: Column(
         children: [
           Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 960),
@@ -226,7 +226,7 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
                         decoration: InputDecoration(
                           hintText: 'Filter by title or author…',
                           prefixIcon: const Icon(Icons.search),
-                          suffixIcon: IconButton(
+                          suffixIcon: IconButton.filled(
                             tooltip: 'Apply filter',
                             onPressed: () => setState(_reload),
                             icon: const Icon(Icons.arrow_forward),
@@ -298,34 +298,41 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
                         ? 'Find papers'
                         : null,
                     onAction: _status == null && _queryController.text.isEmpty
-                        ? () => context.push('/search')
+                        ? () => context.go('/search')
                         : null,
                   );
                 }
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 960),
-                    child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
-                      itemCount: papers.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final paper = papers[index];
-                        return _LibraryPaperCard(
-                          paper: paper,
-                          onOpen: () => context
-                              .push(
-                                '/papers/${Uri.encodeComponent(paper.paperId)}',
-                              )
-                              .then((_) {
-                                if (mounted) setState(_reload);
-                              }),
-                          onStatusChanged: (status) =>
-                              _changeStatus(paper, status),
-                          onEdit: () => _edit(paper),
-                          onDelete: () => _delete(paper),
-                        );
-                      },
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    setState(_reload);
+                    await _papers;
+                  },
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 960),
+                      child: ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
+                        itemCount: papers.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) {
+                          final paper = papers[index];
+                          return _LibraryPaperCard(
+                            paper: paper,
+                            onOpen: () => context
+                                .push(
+                                  '/papers/${Uri.encodeComponent(paper.paperId)}',
+                                )
+                                .then((_) {
+                                  if (mounted) setState(_reload);
+                                }),
+                            onStatusChanged: (status) =>
+                                _changeStatus(paper, status),
+                            onEdit: () => _edit(paper),
+                            onDelete: () => _delete(paper),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 );
@@ -361,91 +368,94 @@ class _LibraryPaperCard extends StatelessWidget {
       if (paper.venue?.trim().isNotEmpty == true) paper.venue!.trim(),
       '${paper.citationCount} citations',
     ].join(' · ');
-    return Card.outlined(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: onOpen,
-                    child: Text(
-                      paper.title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 8, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        paper.title,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Library actions',
-                  onSelected: (action) {
-                    if (action == 'edit') onEdit();
-                    if (action == 'delete') onDelete();
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Edit notes and tags'),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Remove from library'),
-                    ),
-                  ],
+                  PopupMenuButton<String>(
+                    tooltip: 'Library actions',
+                    onSelected: (action) {
+                      if (action == 'edit') onEdit();
+                      if (action == 'delete') onDelete();
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit notes and tags'),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Remove from library'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (paper.authors.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  paper.authors.join(', '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
-            ),
-            if (paper.authors.isNotEmpty) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
-                paper.authors.join(', '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.primary),
+                metadata,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
               ),
-            ],
-            const SizedBox(height: 6),
-            Text(metadata, style: TextStyle(color: colors.onSurfaceVariant)),
-            if (paper.notes?.trim().isNotEmpty == true) ...[
-              const SizedBox(height: 12),
-              Text(
-                paper.notes!.trim(),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(height: 1.4),
-              ),
-            ],
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                DropdownButton<ReadingStatus>(
-                  value: paper.readingStatus,
-                  underline: const SizedBox.shrink(),
-                  borderRadius: BorderRadius.circular(12),
-                  items: ReadingStatus.values
-                      .map(
-                        (status) => DropdownMenuItem(
-                          value: status,
-                          child: Text(status.label),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (status) {
-                    if (status != null) onStatusChanged(status);
-                  },
+              if (paper.notes?.trim().isNotEmpty == true) ...[
+                const SizedBox(height: 12),
+                Text(
+                  paper.notes!.trim(),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(height: 1.4),
                 ),
-                ...paper.tags.map((tag) => Chip(label: Text(tag))),
               ],
-            ),
-          ],
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final status in ReadingStatus.values)
+                    ChoiceChip(
+                      label: Text(status.label),
+                      selected: paper.readingStatus == status,
+                      showCheckmark: false,
+                      onSelected: (_) => onStatusChanged(status),
+                    ),
+                  ...paper.tags.map(
+                    (tag) => Chip(
+                      avatar: const Icon(Icons.tag, size: 14),
+                      label: Text(tag),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -468,24 +478,41 @@ class _LibraryMessage extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
+  // Scrolls when space is short, e.g. with the keyboard open.
   Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 480),
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 52),
-            const SizedBox(height: 16),
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            if (actionLabel != null && onAction != null) ...[
+    child: SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 48,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(height: 16),
-              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 16),
+                FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ),

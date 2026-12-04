@@ -120,10 +120,9 @@ class PaperDetails {
     referencedWorkIds: _strings(json['referencedWorkIds']),
     relatedWorkIds: _strings(json['relatedWorkIds']),
     dataSource: json['dataSource'] as String? ?? 'Unknown',
-    citationsByYear: _objects(json['citationsByYear'])
-        .map(YearCount.fromJson)
-        .where((count) => count.year > 0)
-        .toList(),
+    citationsByYear: _objects(
+      json['citationsByYear'],
+    ).map(YearCount.fromJson).where((count) => count.year > 0).toList(),
   );
 
   final String id;

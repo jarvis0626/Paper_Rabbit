@@ -214,13 +214,13 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
             ),
           ),
         ),
-        if (_colorByField && fields.isNotEmpty)
-          _FieldLegend(fields: fields),
+        if (_colorByField && fields.isNotEmpty) _FieldLegend(fields: fields),
         if (_selected != null)
           _SelectionBar(
             node: _selected!,
             isRoot: _selected!.id == graph.rootId,
-            canExpand: _selected!.id != graph.rootId &&
+            canExpand:
+                _selected!.id != graph.rootId &&
                 !_parentOf.containsKey(_selected!.id) &&
                 !_expanded.contains(_selected!.id),
             isExpanding: _expanding == _selected!.id,
@@ -313,11 +313,11 @@ class _GraphLayout {
     final kindById = {for (final n in nodes) n.id: n.kind};
     final secondHop = nodes.where((n) => parentOf.containsKey(n.id)).toList();
     final outerLeft = secondHop
-        .where((n) => kindById[parentOf[n.id]] == CitationGraphNodeKind.reference)
+        .where(
+          (n) => kindById[parentOf[n.id]] == CitationGraphNodeKind.reference,
+        )
         .toList();
-    final outerRight = secondHop
-        .where((n) => !outerLeft.contains(n))
-        .toList();
+    final outerRight = secondHop.where((n) => !outerLeft.contains(n)).toList();
 
     // Second-hop papers get their own outer columns, so the canvas widens.
     final shift = secondHop.isEmpty ? 0.0 : 300.0;
@@ -442,8 +442,8 @@ class _GraphNodeCard extends StatelessWidget {
         : secondHop
         ? colors.surfaceContainerHighest
         : switch (node.kind) {
-            CitationGraphNodeKind.reference => colors.tertiaryContainer,
-            _ => colors.secondaryContainer,
+            CitationGraphNodeKind.reference => colors.surface,
+            _ => colors.surfaceContainerHigh,
           };
     final icon = switch (node.kind) {
       CitationGraphNodeKind.root => Icons.my_location,
@@ -457,7 +457,7 @@ class _GraphNodeCard extends StatelessWidget {
       child: Material(
         color: background,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(
             color: selected ? colors.primary : colors.outlineVariant,
             width: selected ? 3 : 1,
@@ -489,7 +489,11 @@ class _GraphNodeCard extends StatelessWidget {
                     node.title,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      height: 1.25,
+                    ),
                   ),
                 ),
                 Text(

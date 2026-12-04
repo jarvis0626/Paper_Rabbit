@@ -7,7 +7,10 @@ import 'papers/data/paper_repository.dart';
 import 'papers/presentation/paper_card.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.initialQuery});
+
+  /// Search to run straight away, e.g. from /search?q=transformers.
+  final String? initialQuery;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -31,6 +34,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _runInitialQuery();
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialQuery != widget.initialQuery) _runInitialQuery();
+  }
+
+  void _runInitialQuery() {
+    final query = widget.initialQuery?.trim() ?? '';
+    if (query.isEmpty) return;
+    _queryController.text = query;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _search();
+    });
+  }
+
+  void _searchFor(String query) {
+    _queryController.text = query;
+    _search();
   }
 
   @override
@@ -105,7 +129,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       body: Column(
         children: [
           Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 900),
@@ -116,7 +140,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     children: [
                       TextField(
                         controller: _queryController,
-                        autofocus: true,
+                        autofocus: widget.initialQuery == null,
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _search(),
                         decoration: InputDecoration(
@@ -124,10 +148,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               ? 'Search by title, author, topic…'
                               : 'Describe the research you need…',
                           prefixIcon: const Icon(Icons.search),
-                          suffixIcon: IconButton(
-                            tooltip: 'Search',
-                            onPressed: _isLoading ? null : _search,
-                            icon: const Icon(Icons.arrow_forward),
+                          suffixIcon: ListenableBuilder(
+                            listenable: _queryController,
+                            builder: (context, _) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_queryController.text.isNotEmpty)
+                                  IconButton(
+                                    tooltip: 'Clear',
+                                    onPressed: _queryController.clear,
+                                    icon: const Icon(Icons.close, size: 20),
+                                  ),
+                                IconButton.filled(
+                                  tooltip: 'Search',
+                                  onPressed: _isLoading ? null : _search,
+                                  icon: const Icon(Icons.arrow_forward),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -180,18 +219,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       );
     }
     if (!_hasSearched) {
-      return const _MessageState(
+      return _MessageState(
         icon: Icons.travel_explore,
         title: 'Start with a question or topic',
         message:
             'Use keyword search for exact terms, or semantic search to describe an idea in natural language.',
+        footer: _ExampleSearches(onPick: _searchFor),
       );
     }
     if (_papers.isEmpty) {
-      return const _MessageState(
+      return _MessageState(
         icon: Icons.search_off,
         title: 'No papers found',
-        message: 'Try broader terms or switch search modes.',
+        message:
+            'Try broader terms, check the spelling, or switch search modes.',
+        footer: _ExampleSearches(onPick: _searchFor),
       );
     }
 
@@ -205,9 +247,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
             if (index == 0) {
-              return Text(
-                '$_total results for “$_lastQuery”',
-                style: Theme.of(context).textTheme.titleSmall,
+              return Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  '${_formatCount(_total)} results for “$_lastQuery”',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
               );
             }
             if (index == _papers.length + 1) {
@@ -251,7 +298,10 @@ class _MessageState extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.footer,
   });
+
+  final Widget? footer;
 
   final IconData icon;
   final String title;
@@ -260,26 +310,80 @@ class _MessageState extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
+  // Scrolls when space is short, e.g. with the keyboard open.
   Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 460),
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 52),
-            const SizedBox(height: 16),
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            if (actionLabel != null && onAction != null) ...[
+    child: SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 48,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(height: 16),
-              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 20),
+                FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
+              if (footer != null) ...[const SizedBox(height: 24), footer!],
             ],
-          ],
+          ),
         ),
       ),
     ),
+  );
+}
+
+String _formatCount(int value) => value.toString().replaceAllMapped(
+  RegExp(r'\B(?=(\d{3})+(?!\d))'),
+  (_) => ',',
+);
+
+/// One-tap example searches so a first-time user is never stuck.
+class _ExampleSearches extends StatelessWidget {
+  const _ExampleSearches({required this.onPick});
+
+  final ValueChanged<String> onPick;
+
+  static const examples = [
+    'large language models',
+    'CRISPR gene editing',
+    'climate change adaptation',
+    'graph neural networks',
+  ];
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text('Try one of these', style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 12),
+      Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final example in examples)
+            ActionChip(label: Text(example), onPressed: () => onPick(example)),
+        ],
+      ),
+    ],
   );
 }

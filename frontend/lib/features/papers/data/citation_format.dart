@@ -126,9 +126,7 @@ String _bibtex(CitationSource p) {
 
 String _bibKey(CitationSource p) {
   String word(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-  final last = p.authors.isEmpty
-      ? ''
-      : word(_Name.parse(p.authors.first).last);
+  final last = p.authors.isEmpty ? '' : word(_Name.parse(p.authors.first).last);
   final title = p.title
       .split(RegExp(r'\s+'))
       .map(word)

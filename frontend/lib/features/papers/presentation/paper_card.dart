@@ -22,12 +22,13 @@ class PaperCard extends StatelessWidget {
       if (paper.year != null) '${paper.year}',
       if (paper.venue?.trim().isNotEmpty == true) paper.venue!.trim(),
     ].join(' · ');
-    return Card.outlined(
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -35,10 +36,7 @@ class PaperCard extends StatelessWidget {
                 paper.title,
                 maxLines: compact ? 2 : 3,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  height: 1.3,
-                ),
+                style: textTheme.titleMedium?.copyWith(height: 1.3),
               ),
               const SizedBox(height: 8),
               if (authors.isNotEmpty)
@@ -46,7 +44,7 @@ class PaperCard extends StatelessWidget {
                   authors,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.primary),
+                  style: textTheme.bodySmall,
                 ),
               if (metadata.isNotEmpty) ...[
                 const SizedBox(height: 5),
@@ -54,7 +52,9 @@ class PaperCard extends StatelessWidget {
                   metadata,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.onSurfaceVariant),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ],
               if (!compact &&
@@ -64,7 +64,10 @@ class PaperCard extends StatelessWidget {
                   paper.abstractPreview!.trim(),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(height: 1.4),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.45,
+                  ),
                 ),
               ],
               const SizedBox(height: 12),
@@ -78,14 +81,15 @@ class PaperCard extends StatelessWidget {
                     label: '${paper.citationCount} citations',
                   ),
                   if (paper.openAccess)
-                    const _Metric(icon: Icons.lock_open, label: 'Open access'),
+                    _Metric(
+                      icon: Icons.lock_open,
+                      label: 'Open access',
+                      color: colors.primary,
+                    ),
                   ...paper.topics
                       .take(compact ? 1 : 2)
                       .map(
-                        (topic) => Chip(
-                          label: Text(topic.name),
-                          visualDensity: VisualDensity.compact,
-                        ),
+                        (topic) => _Metric(icon: Icons.tag, label: topic.name),
                       ),
                 ],
               ),
@@ -98,13 +102,37 @@ class PaperCard extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.icon, required this.label});
+  const _Metric({required this.icon, required this.label, this.color});
   final IconData icon;
   final String label;
+  final Color? color;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [Icon(icon, size: 16), const SizedBox(width: 4), Text(label)],
-  );
+  Widget build(BuildContext context) {
+    final tint = color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: tint),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.labelMedium?.copyWith(color: tint),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

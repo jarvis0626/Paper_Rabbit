@@ -110,7 +110,10 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            Text('Cite this paper', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Cite this paper',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 12),
             for (final style in CitationStyle.values)
               _CitationTile(
@@ -168,19 +171,13 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
           children: [
             Text(
               paper.title,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.displaySmall?.copyWith(fontSize: 30, height: 1.15),
             ),
             if (authors.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text(
-                authors,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(color: colors.primary),
-              ),
+              Text(authors, style: Theme.of(context).textTheme.bodyLarge),
             ],
             if (metadata.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -212,13 +209,6 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
               runSpacing: 10,
               children: [
                 FilledButton.icon(
-                  onPressed: paper.externalUrl == null
-                      ? null
-                      : () => _open(paper.externalUrl),
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('Open original'),
-                ),
-                FilledButton.tonalIcon(
                   onPressed: _isCheckingLibrary || _isSaving
                       ? null
                       : _savedPaper == null
@@ -237,6 +227,13 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
                               : Icons.bookmark,
                         ),
                   label: Text(_savedPaper == null ? 'Save' : 'Saved'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: paper.externalUrl == null
+                      ? null
+                      : () => _open(paper.externalUrl),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Open original'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () =>
@@ -527,12 +524,16 @@ class CitationTrendChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final labelStyle = Theme.of(context).textTheme.labelSmall;
-    final peak = counts.fold<int>(0, (max, c) => c.citations > max ? c.citations : max);
+    final peak = counts.fold<int>(
+      0,
+      (max, c) => c.citations > max ? c.citations : max,
+    );
     final total = counts.fold<int>(0, (sum, c) => sum + c.citations);
     final best = counts.firstWhere((c) => c.citations == peak);
 
     return Semantics(
-      label: 'Citations per year from ${counts.first.year} to '
+      label:
+          'Citations per year from ${counts.first.year} to '
           '${counts.last.year}. Peak of $peak in ${best.year}.',
       excludeSemantics: true,
       child: Column(
@@ -558,7 +559,9 @@ class CitationTrendChart extends StatelessWidget {
                           alignment: Alignment.bottomCenter,
                           child: FractionallySizedBox(
                             widthFactor: 1,
-                            heightFactor: peak == 0 ? 0 : count.citations / peak,
+                            heightFactor: peak == 0
+                                ? 0
+                                : count.citations / peak,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: count == best
@@ -582,7 +585,8 @@ class CitationTrendChart extends StatelessWidget {
             children: [
               Text('${counts.first.year}', style: labelStyle),
               const Spacer(),
-              if (counts.length > 1) Text('${counts.last.year}', style: labelStyle),
+              if (counts.length > 1)
+                Text('${counts.last.year}', style: labelStyle),
             ],
           ),
         ],
