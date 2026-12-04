@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/app_theme.dart';
+import '../core/theme_mode.dart';
 
 /// "Attention Is All You Need", a well-known paper with a rich citation graph.
 const _showcasePaperId = 'W2626778328';
@@ -23,148 +25,187 @@ class HomeScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      body: ListView(
-        padding: EdgeInsets.zero,
+      body: Stack(
         children: [
-          _Tile(
-            color: scheme.surfaceContainerLowest,
-            top: MediaQuery.paddingOf(context).top + 56,
-            children: [
-              Text(
-                'Paper Rabbit',
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineSmall?.copyWith(color: scheme.primary),
-              ),
-              const SizedBox(height: 12),
-              const _Headline('Follow the research,\nnot the rabbit hole.'),
-              const SizedBox(height: 14),
-              const _Lead(
-                'Search 250 million scholarly works, see how they cite each other, and keep a reading list.',
-              ),
-              const SizedBox(height: 28),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  FilledButton(
-                    onPressed: () => context.go('/search'),
-                    child: const Text('Search academic papers'),
-                  ),
-                  OutlinedButton(
-                    onPressed: () => context.go('/library'),
-                    child: const Text('My library'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 28),
-              Text(
-                'Or jump straight in',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final query in _quickSearches)
-                    ActionChip(
-                      avatar: const Icon(Icons.search, size: 16),
-                      label: Text(query),
-                      onPressed: () => context.go(
-                        '/search?q=${Uri.encodeQueryComponent(query)}',
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          _Tile(
-            color: dark ? AppColors.tile2 : AppColors.tile1,
-            onDark: true,
-            children: [
-              const _Eyebrow('Citation graph', onDark: true),
-              const SizedBox(height: 10),
-              const _Headline('See how ideas connect.', onDark: true),
-              const SizedBox(height: 14),
-              const _Lead(
-                'Every paper sits between the work it builds on and the work it inspired. Tap any node to expand the trail.',
-                onDark: true,
-              ),
-              const SizedBox(height: 28),
-              FilledButton(
-                onPressed: () => context.go('/graph/$_showcasePaperId'),
-                child: const Text('Explore a landmark paper'),
-              ),
-              const SizedBox(height: 36),
-              const SizedBox(
-                height: 180,
-                width: 320,
-                child: CustomPaint(painter: _GraphIllustration()),
-              ),
-            ],
-          ),
-          _Tile(
-            color: scheme.surfaceContainer,
-            children: [
-              const _Eyebrow('Citations'),
-              const SizedBox(height: 10),
-              const _Headline('Cite in seconds.'),
-              const SizedBox(height: 14),
-              const _Lead(
-                'Copy any paper as APA, MLA, IEEE or BibTeX, or export your whole library for LaTeX.',
-              ),
-              const SizedBox(height: 24),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final style in const [
-                    'APA 7',
-                    'MLA 9',
-                    'IEEE',
-                    'BibTeX',
-                  ])
-                    Chip(label: Text(style)),
-                ],
-              ),
-            ],
-          ),
-          _Tile(
-            color: scheme.surfaceContainerLowest,
-            children: [
-              const _Eyebrow('Library'),
-              const SizedBox(height: 10),
-              const _Headline('Your reading list,\norganised.'),
-              const SizedBox(height: 14),
-              const _Lead(
-                'Save papers, track them from To read to Read, and add notes and tags as you go.',
-              ),
-              const SizedBox(height: 28),
-              OutlinedButton(
-                onPressed: () => context.go('/library'),
-                child: const Text('Open my library'),
-              ),
-            ],
-          ),
-          Container(
-            color: scheme.surfaceContainer,
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-            child: Text(
-              'Paper data from OpenAlex. No account needed.',
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+          _homeList(context, scheme, dark),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 4,
+            right: 8,
+            child: const _AppearanceMenu(),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _homeList(BuildContext context, ColorScheme scheme, bool dark) {
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _Tile(
+          color: scheme.surfaceContainerLowest,
+          top: MediaQuery.paddingOf(context).top + 56,
+          children: [
+            Text(
+              'Paper Rabbit',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(color: scheme.primary),
+            ),
+            const SizedBox(height: 12),
+            const _Headline('Follow the research,\nnot the rabbit hole.'),
+            const SizedBox(height: 14),
+            const _Lead(
+              'Search 250 million scholarly works, see how they cite each other, and keep a reading list.',
+            ),
+            const SizedBox(height: 28),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                FilledButton(
+                  onPressed: () => context.go('/search'),
+                  child: const Text('Search academic papers'),
+                ),
+                OutlinedButton(
+                  onPressed: () => context.go('/library'),
+                  child: const Text('My library'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 28),
+            Text(
+              'Or jump straight in',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final query in _quickSearches)
+                  ActionChip(
+                    avatar: const Icon(Icons.search, size: 16),
+                    label: Text(query),
+                    onPressed: () => context.go(
+                      '/search?q=${Uri.encodeQueryComponent(query)}',
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        _Tile(
+          color: dark ? AppColors.tile2 : AppColors.tile1,
+          onDark: true,
+          children: [
+            const _Eyebrow('Citation graph', onDark: true),
+            const SizedBox(height: 10),
+            const _Headline('See how ideas connect.', onDark: true),
+            const SizedBox(height: 14),
+            const _Lead(
+              'Every paper sits between the work it builds on and the work it inspired. Tap any node to expand the trail.',
+              onDark: true,
+            ),
+            const SizedBox(height: 28),
+            FilledButton(
+              onPressed: () => context.go('/graph/$_showcasePaperId'),
+              child: const Text('Explore a landmark paper'),
+            ),
+            const SizedBox(height: 36),
+            const SizedBox(
+              height: 180,
+              width: 320,
+              child: CustomPaint(painter: _GraphIllustration()),
+            ),
+          ],
+        ),
+        _Tile(
+          color: scheme.surfaceContainer,
+          children: [
+            const _Eyebrow('Citations'),
+            const SizedBox(height: 10),
+            const _Headline('Cite in seconds.'),
+            const SizedBox(height: 14),
+            const _Lead(
+              'Copy any paper as APA, MLA, IEEE or BibTeX, or export your whole library for LaTeX.',
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final style in const ['APA 7', 'MLA 9', 'IEEE', 'BibTeX'])
+                  Chip(label: Text(style)),
+              ],
+            ),
+          ],
+        ),
+        _Tile(
+          color: scheme.surfaceContainerLowest,
+          children: [
+            const _Eyebrow('Library'),
+            const SizedBox(height: 10),
+            const _Headline('Your reading list,\norganised.'),
+            const SizedBox(height: 14),
+            const _Lead(
+              'Save papers, track them from To read to Read, and add notes and tags as you go.',
+            ),
+            const SizedBox(height: 28),
+            OutlinedButton(
+              onPressed: () => context.go('/library'),
+              child: const Text('Open my library'),
+            ),
+          ],
+        ),
+        Container(
+          color: scheme.surfaceContainer,
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+          child: Text(
+            'Paper data from OpenAlex. No account needed.',
+            textAlign: TextAlign.center,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Lets the user pick light, dark, or follow the phone setting.
+class _AppearanceMenu extends ConsumerWidget {
+  const _AppearanceMenu();
+
+  static const _options = [
+    (mode: ThemeMode.system, label: 'Match phone', icon: Icons.brightness_auto),
+    (mode: ThemeMode.light, label: 'Light', icon: Icons.light_mode_outlined),
+    (mode: ThemeMode.dark, label: 'Dark', icon: Icons.dark_mode_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(themeModeProvider);
+    final active = _options.firstWhere((o) => o.mode == current);
+    return PopupMenuButton<ThemeMode>(
+      tooltip: 'Appearance',
+      icon: Icon(active.icon),
+      initialValue: current,
+      onSelected: (mode) => ref.read(themeModeProvider.notifier).set(mode),
+      itemBuilder: (context) => [
+        for (final o in _options)
+          CheckedPopupMenuItem(
+            value: o.mode,
+            checked: o.mode == current,
+            child: Text(o.label),
+          ),
+      ],
     );
   }
 }
