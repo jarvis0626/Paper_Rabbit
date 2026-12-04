@@ -23,6 +23,7 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   bool _showReferences = true;
   bool _showCitations = true;
   bool _showTruncationNotice = true;
+  bool _centered = false;
   bool _colorByField = false;
 
   // Second-hop papers loaded by expanding a first-hop node.
@@ -61,6 +62,7 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
     _expanded.clear();
     _expanding = null;
     _transformationController.value = Matrix4.identity();
+    _centered = false;
     _graph = widget.paperId == null
         ? null
         : ref.read(paperRepositoryProvider).getCitationGraph(widget.paperId!);
@@ -106,6 +108,25 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   }
 
   static String _edgeKey(CitationGraphEdge e) => '${e.sourceId}>${e.targetId}';
+
+  /// Opens the graph zoomed out with the focus paper in the middle of the screen.
+  void _centerOnRoot(Offset? root, Size viewport) {
+    if (_centered || root == null || viewport.isEmpty) return;
+    _centered = true;
+    const scale = 0.6;
+    // Changing the transform during build would rebuild InteractiveViewer mid-frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _transformationController.value = Matrix4.identity()
+        ..translateByDouble(
+          viewport.width / 2 - root.dx * scale,
+          viewport.height / 2 - root.dy * scale,
+          0,
+          1,
+        )
+        ..scaleByDouble(scale, scale, 1, 1);
+    });
+  }
 
   void _setScale(double scale) {
     _transformationController.value = Matrix4.diagonal3Values(scale, scale, 1);
@@ -245,40 +266,45 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
             ],
           ),
         Expanded(
-          child: InteractiveViewer(
-            transformationController: _transformationController,
-            constrained: false,
-            boundaryMargin: const EdgeInsets.all(200),
-            minScale: 0.35,
-            maxScale: 2.5,
-            child: SizedBox(
-              width: layout.size.width,
-              height: layout.size.height,
-              child: Stack(
-                children: [
-                  CustomPaint(
-                    size: layout.size,
-                    painter: _EdgePainter(
-                      positions: layout.positions,
-                      edges: visibleEdges,
-                      color: Theme.of(context).colorScheme.outline,
-                    ),
-                  ),
-                  for (final node in visibleNodes)
-                    Positioned(
-                      left: layout.positions[node.id]!.dx - _nodeWidth / 2,
-                      top: layout.positions[node.id]!.dy - _nodeHeight / 2,
-                      child: _GraphNodeCard(
-                        node: node,
-                        secondHop: _parentOf.containsKey(node.id),
-                        colorByField: _colorByField,
-                        selected: _selected?.id == node.id,
-                        onTap: () => setState(() => _selected = node),
+          child: LayoutBuilder(
+            builder: (context, viewport) {
+              _centerOnRoot(layout.positions[graph.rootId], viewport.biggest);
+              return InteractiveViewer(
+                transformationController: _transformationController,
+                constrained: false,
+                boundaryMargin: const EdgeInsets.all(200),
+                minScale: 0.35,
+                maxScale: 2.5,
+                child: SizedBox(
+                  width: layout.size.width,
+                  height: layout.size.height,
+                  child: Stack(
+                    children: [
+                      CustomPaint(
+                        size: layout.size,
+                        painter: _EdgePainter(
+                          positions: layout.positions,
+                          edges: visibleEdges,
+                          color: Theme.of(context).colorScheme.outline,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ),
+                      for (final node in visibleNodes)
+                        Positioned(
+                          left: layout.positions[node.id]!.dx - _nodeWidth / 2,
+                          top: layout.positions[node.id]!.dy - _nodeHeight / 2,
+                          child: _GraphNodeCard(
+                            node: node,
+                            secondHop: _parentOf.containsKey(node.id),
+                            colorByField: _colorByField,
+                            selected: _selected?.id == node.id,
+                            onTap: () => setState(() => _selected = node),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
         _GraphLegend(
@@ -487,7 +513,7 @@ class _GraphNodeCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     node.title,
-                    maxLines: 3,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
@@ -645,19 +671,20 @@ class _GraphLegend extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            const Icon(Icons.touch_app_outlined, size: 18),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Drag to pan · pinch or scroll to zoom · tap a paper, then Expand to see its own links',
+      child: DefaultTextStyle.merge(
+        style: Theme.of(context).textTheme.bodySmall,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              const Icon(Icons.touch_app_outlined, size: 18),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text('Pinch to zoom · tap a paper to expand it'),
               ),
-            ),
-            Text('$nodeCount papers · $edgeCount links'),
-          ],
+              Text('$nodeCount papers · $edgeCount links'),
+            ],
+          ),
         ),
       ),
     );
@@ -687,6 +714,12 @@ class _ChoosePaper extends StatelessWidget {
             onPressed: onSearch,
             icon: const Icon(Icons.search),
             label: const Text('Search papers'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            // "Attention Is All You Need": a rich graph to start from.
+            onPressed: () => context.go('/graph/W2626778328'),
+            child: const Text('Try a landmark paper'),
           ),
         ],
       ),

@@ -41,15 +41,27 @@ void main() {
     final bib = formatCitation(paper, CitationStyle.bibtex);
     expect(bib, startsWith('@article{lovelace2024graphs,'));
     expect(bib, contains(r'title = {Graphs for research \& discovery}'));
-    expect(bib, contains('author = {Lovelace, Ada M. and Turing, Alan and Hopper, Grace}'));
+    expect(
+      bib,
+      contains(
+        'author = {Lovelace, Ada M. and Turing, Alan and Hopper, Grace}',
+      ),
+    );
     expect(bib, contains('doi = {10.1000/xyz}'));
   });
 
   test('missing metadata still gives a usable citation', () {
-    const sparse = CitationSource(id: 'W9', title: 'Untitled work', authors: []);
+    const sparse = CitationSource(
+      id: 'W9',
+      title: 'Untitled work',
+      authors: [],
+    );
     expect(formatCitation(sparse, CitationStyle.apa), '(n.d.). Untitled work.');
     expect(formatCitation(sparse, CitationStyle.ieee), '"Untitled work."');
-    expect(formatCitation(sparse, CitationStyle.bibtex), startsWith('@article{untitled,'));
+    expect(
+      formatCitation(sparse, CitationStyle.bibtex),
+      startsWith('@article{untitled,'),
+    );
   });
 
   test('bibliography joins entries with blank lines', () {

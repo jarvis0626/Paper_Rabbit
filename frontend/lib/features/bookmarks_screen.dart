@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../core/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -228,6 +230,7 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: IconButton.filled(
                             tooltip: 'Apply filter',
+                            style: _actionBlue,
                             onPressed: () => setState(_reload),
                             icon: const Icon(Icons.arrow_forward),
                           ),
@@ -518,3 +521,9 @@ class _LibraryMessage extends StatelessWidget {
     ),
   );
 }
+
+/// Action Blue in both themes so the white arrow stays readable.
+final _actionBlue = IconButton.styleFrom(
+  backgroundColor: AppColors.primary,
+  foregroundColor: Colors.white,
+);

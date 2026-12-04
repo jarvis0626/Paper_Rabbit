@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../core/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -161,6 +163,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   ),
                                 IconButton.filled(
                                   tooltip: 'Search',
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white,
+                                  ),
                                   onPressed: _isLoading ? null : _search,
                                   icon: const Icon(Icons.arrow_forward),
                                 ),

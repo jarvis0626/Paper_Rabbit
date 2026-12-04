@@ -150,7 +150,9 @@ ThemeData _build(Brightness brightness) {
         textStyle: buttonText,
         elevation: const WidgetStatePropertyAll(0),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled) ? hairline : accent,
+          // Action Blue on both canvases keeps white labels readable.
+          (s) =>
+              s.contains(WidgetState.disabled) ? hairline : AppColors.primary,
         ),
         foregroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.disabled) ? muted : Colors.white,

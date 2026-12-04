@@ -156,7 +156,11 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
 
   Widget _buildDetails(BuildContext context, PaperDetails paper) {
     final colors = Theme.of(context).colorScheme;
-    final authors = paper.authors.map((author) => author.name).join(', ');
+    final names = paper.authors.map((author) => author.name).toList();
+    // Long author lists push everything below the fold; show the first six.
+    final authors = names.length > 6
+        ? '${names.take(6).join(', ')} and ${names.length - 6} more'
+        : names.join(', ');
     final metadata = [
       if (paper.year != null) '${paper.year}',
       if (paper.venue?.trim().isNotEmpty == true) paper.venue!.trim(),

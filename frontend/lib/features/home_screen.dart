@@ -97,9 +97,6 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 28),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                ),
                 onPressed: () => context.go('/graph/$_showcasePaperId'),
                 child: const Text('Explore a landmark paper'),
               ),

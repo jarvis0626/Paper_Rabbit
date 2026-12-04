@@ -21,7 +21,10 @@ void main() {
       ),
     );
 
-    expect(find.text('13 citations since 2022 · peak 10 in 2023'), findsOneWidget);
+    expect(
+      find.text('13 citations since 2022 · peak 10 in 2023'),
+      findsOneWidget,
+    );
     expect(find.text('2022'), findsOneWidget);
     expect(find.text('2024'), findsOneWidget);
     expect(tester.takeException(), isNull);
