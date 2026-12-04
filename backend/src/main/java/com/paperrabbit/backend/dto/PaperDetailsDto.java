@@ -20,13 +20,15 @@ public record PaperDetailsDto(
 		int referenceCount,
 		List<String> referencedWorkIds,
 		List<String> relatedWorkIds,
-		String dataSource) {
+		String dataSource,
+		List<YearCountDto> citationsByYear) {
 
 	public PaperDetailsDto {
 		authors = authors == null ? List.of() : List.copyOf(authors);
 		topics = topics == null ? List.of() : List.copyOf(topics);
 		referencedWorkIds = referencedWorkIds == null ? List.of() : List.copyOf(referencedWorkIds);
 		relatedWorkIds = relatedWorkIds == null ? List.of() : List.copyOf(relatedWorkIds);
+		citationsByYear = citationsByYear == null ? List.of() : List.copyOf(citationsByYear);
 	}
 
 	public PaperSummaryDto toSummary() {

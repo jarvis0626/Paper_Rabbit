@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../library/data/library_models.dart';
 import '../../library/data/library_repository.dart';
+import '../data/citation_format.dart';
 import '../data/paper_models.dart';
 import '../data/paper_repository.dart';
 import 'paper_card.dart';
@@ -95,6 +97,36 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
         const SnackBar(content: Text('Could not open this paper.')),
       );
     }
+  }
+
+  void _showCiteSheet(BuildContext context, PaperDetails paper) {
+    final source = paper.toCitationSource();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            Text('Cite this paper', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final style in CitationStyle.values)
+              _CitationTile(
+                style: style,
+                text: formatCitation(source, style),
+                onCopied: () {
+                  Navigator.of(sheetContext).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('${style.label} citation copied.')),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -212,6 +244,11 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
                   icon: const Icon(Icons.account_tree_outlined),
                   label: const Text('Explore citations'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => _showCiteSheet(context, paper),
+                  icon: const Icon(Icons.format_quote),
+                  label: const Text('Cite'),
+                ),
               ],
             ),
             if (paper.topics.isNotEmpty) ...[
@@ -242,6 +279,15 @@ class _PaperDetailsScreenState extends ConsumerState<PaperDetailsScreen> {
                     : FontStyle.italic,
               ),
             ),
+            if (paper.citationsByYear.isNotEmpty) ...[
+              const SizedBox(height: 32),
+              Text(
+                'Citations per year',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 14),
+              CitationTrendChart(counts: paper.citationsByYear),
+            ],
             const SizedBox(height: 28),
             _PaperCollection(
               title: 'References',
@@ -415,4 +461,132 @@ class _DetailsError extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _CitationTile extends StatelessWidget {
+  const _CitationTile({
+    required this.style,
+    required this.text,
+    required this.onCopied,
+  });
+
+  final CitationStyle style;
+  final String text;
+  final VoidCallback onCopied;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card.outlined(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    style.label,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Copy ${style.label} citation',
+                  icon: const Icon(Icons.copy),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: text));
+                    onCopied();
+                  },
+                ),
+              ],
+            ),
+            SelectableText(
+              text,
+              style: TextStyle(
+                fontFamily: style == CitationStyle.bibtex ? 'monospace' : null,
+                color: colors.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bar chart of citations received per year.
+class CitationTrendChart extends StatelessWidget {
+  const CitationTrendChart({required this.counts, super.key});
+
+  final List<YearCount> counts;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final labelStyle = Theme.of(context).textTheme.labelSmall;
+    final peak = counts.fold<int>(0, (max, c) => c.citations > max ? c.citations : max);
+    final total = counts.fold<int>(0, (sum, c) => sum + c.citations);
+    final best = counts.firstWhere((c) => c.citations == peak);
+
+    return Semantics(
+      label: 'Citations per year from ${counts.first.year} to '
+          '${counts.last.year}. Peak of $peak in ${best.year}.',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$total citations since ${counts.first.year} · peak $peak in ${best.year}',
+            style: TextStyle(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 160,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final count in counts)
+                  Expanded(
+                    child: Tooltip(
+                      message: '${count.year}: ${count.citations} citations',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: FractionallySizedBox(
+                            widthFactor: 1,
+                            heightFactor: peak == 0 ? 0 : count.citations / peak,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: count == best
+                                    ? colors.primary
+                                    : colors.primary.withValues(alpha: 0.45),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(4),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text('${counts.first.year}', style: labelStyle),
+              const Spacer(),
+              if (counts.length > 1) Text('${counts.last.year}', style: labelStyle),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

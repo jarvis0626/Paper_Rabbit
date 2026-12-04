@@ -72,4 +72,27 @@ void main() {
     expect(graph.edges.single.targetId, 'W2');
     expect(graph.truncated, isTrue);
   });
+
+  test('PaperDetails maps yearly citation counts', () {
+    final paper = PaperDetails.fromJson({
+      'id': 'W1',
+      'citationsByYear': [
+        {'year': 2023, 'citations': 4},
+        {'year': 2024, 'citations': 9},
+      ],
+    });
+
+    expect(paper.citationsByYear.map((c) => c.year), [2023, 2024]);
+    expect(paper.citationsByYear.last.citations, 9);
+  });
+
+  test('CitationGraphNode reads its research field', () {
+    final node = CitationGraphNode.fromJson({
+      'id': 'W2',
+      'kind': 'reference',
+      'field': 'Computer Science',
+    });
+
+    expect(node.field, 'Computer Science');
+  });
 }

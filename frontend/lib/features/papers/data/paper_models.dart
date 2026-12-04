@@ -1,3 +1,5 @@
+import 'citation_format.dart';
+
 class Author {
   const Author({required this.id, required this.name});
 
@@ -88,6 +90,7 @@ class PaperDetails {
     required this.referencedWorkIds,
     required this.relatedWorkIds,
     required this.dataSource,
+    this.citationsByYear = const [],
     this.year,
     this.publicationDate,
     this.venue,
@@ -117,6 +120,10 @@ class PaperDetails {
     referencedWorkIds: _strings(json['referencedWorkIds']),
     relatedWorkIds: _strings(json['relatedWorkIds']),
     dataSource: json['dataSource'] as String? ?? 'Unknown',
+    citationsByYear: _objects(json['citationsByYear'])
+        .map(YearCount.fromJson)
+        .where((count) => count.year > 0)
+        .toList(),
   );
 
   final String id;
@@ -137,6 +144,29 @@ class PaperDetails {
   final List<String> referencedWorkIds;
   final List<String> relatedWorkIds;
   final String dataSource;
+  final List<YearCount> citationsByYear;
+
+  CitationSource toCitationSource() => CitationSource(
+    id: id,
+    title: title,
+    authors: authors.map((author) => author.name).toList(),
+    year: year,
+    venue: venue,
+    doi: doi,
+    url: externalUrl,
+  );
+}
+
+class YearCount {
+  const YearCount({required this.year, required this.citations});
+
+  factory YearCount.fromJson(Map<String, dynamic> json) => YearCount(
+    year: (json['year'] as num?)?.toInt() ?? 0,
+    citations: (json['citations'] as num?)?.toInt() ?? 0,
+  );
+
+  final int year;
+  final int citations;
 }
 
 class PaperPage {
@@ -183,6 +213,7 @@ class CitationGraphNode {
     required this.citationCount,
     required this.kind,
     this.year,
+    this.field,
   });
 
   factory CitationGraphNode.fromJson(Map<String, dynamic> json) =>
@@ -193,6 +224,7 @@ class CitationGraphNode {
         year: (json['year'] as num?)?.toInt(),
         citationCount: (json['citationCount'] as num?)?.toInt() ?? 0,
         kind: CitationGraphNodeKind.fromJson(json['kind']),
+        field: json['field'] as String?,
       );
 
   final String id;
@@ -201,6 +233,9 @@ class CitationGraphNode {
   final int? year;
   final int citationCount;
   final CitationGraphNodeKind kind;
+
+  /// Research field of the paper's main topic, used to colour graph nodes.
+  final String? field;
 }
 
 class CitationGraphEdge {

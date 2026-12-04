@@ -1,3 +1,5 @@
+import '../../papers/data/citation_format.dart';
+
 enum ReadingStatus {
   toRead('TO_READ', 'To read'),
   reading('READING', 'Reading'),
@@ -63,6 +65,15 @@ class LibraryPaper {
   final List<String> tags;
   final DateTime savedAt;
   final DateTime updatedAt;
+
+  CitationSource toCitationSource() => CitationSource(
+    id: paperId,
+    title: title,
+    authors: authors,
+    year: year,
+    venue: venue,
+    url: externalUrl,
+  );
 }
 
 List<String> _strings(Object? value) {

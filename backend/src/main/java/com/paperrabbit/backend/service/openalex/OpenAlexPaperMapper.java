@@ -12,6 +12,7 @@ import com.paperrabbit.backend.dto.AuthorDto;
 import com.paperrabbit.backend.dto.PaperDetailsDto;
 import com.paperrabbit.backend.dto.PaperSummaryDto;
 import com.paperrabbit.backend.dto.TopicDto;
+import com.paperrabbit.backend.dto.YearCountDto;
 import com.paperrabbit.backend.exception.UpstreamServiceException;
 
 import tools.jackson.databind.JsonNode;
@@ -65,7 +66,8 @@ public class OpenAlexPaperMapper {
 				referenceCount,
 				referencedIds,
 				relatedIds,
-				"OpenAlex");
+				"OpenAlex",
+				citationsByYear(work.get("counts_by_year")));
 	}
 
 	public PaperSummaryDto toSummary(JsonNode work) {
@@ -111,6 +113,20 @@ public class OpenAlexPaperMapper {
 					nestedText(topic, "subfield", "display_name")));
 		}
 		return List.copyOf(topics);
+	}
+
+	private List<YearCountDto> citationsByYear(JsonNode counts) {
+		if (counts == null || !counts.isArray()) {
+			return List.of();
+		}
+		List<YearCountDto> years = new ArrayList<>();
+		for (JsonNode count : counts) {
+			if (count.path("year").canConvertToInt()) {
+				years.add(new YearCountDto(count.path("year").asInt(), count.path("cited_by_count").asInt(0)));
+			}
+		}
+		years.sort((a, b) -> Integer.compare(a.year(), b.year()));
+		return List.copyOf(years);
 	}
 
 	private List<String> idList(JsonNode nodes) {

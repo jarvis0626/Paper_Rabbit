@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'library/data/library_models.dart';
 import 'library/data/library_repository.dart';
+import 'papers/data/citation_format.dart';
 
 class BookmarksScreen extends ConsumerStatefulWidget {
   const BookmarksScreen({super.key});
@@ -161,12 +163,44 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
     ).showSnackBar(SnackBar(content: Text(error.toString())));
   }
 
+  Future<void> _exportBibtex() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final papers = await _papers;
+      if (papers.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('No papers to export yet.')),
+        );
+        return;
+      }
+      await Clipboard.setData(
+        ClipboardData(
+          text: formatBibliography(papers.map((p) => p.toCitationSource())),
+        ),
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Copied ${papers.length} BibTeX entries. Paste them into a .bib file.',
+          ),
+        ),
+      );
+    } catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Research library'),
         actions: [
+          IconButton(
+            tooltip: 'Copy library as BibTeX',
+            onPressed: _exportBibtex,
+            icon: const Icon(Icons.ios_share),
+          ),
           IconButton(
             tooltip: 'Search for papers',
             onPressed: () => context.push('/search'),

@@ -59,7 +59,7 @@ class PaperServiceGraphTests {
 		public PaperDetailsDto getPaper(String paperId) {
 			return new PaperDetailsDto("W100", "Root paper", List.of(new AuthorDto("A1", "Ada")),
 					2025, "2025-01-01", "Test venue", "article", 20, "Abstract", null,
-					null, null, List.of(), true, 1, List.of("W200"), List.of(), "OpenAlex");
+					null, null, List.of(), true, 1, List.of("W200"), List.of(), "OpenAlex", List.of());
 		}
 
 		@Override

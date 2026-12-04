@@ -36,7 +36,7 @@ public class OpenAlexApiClient implements PaperApiClient {
 			"cited_by_count", "abstract_inverted_index", "doi", "open_access",
 			"best_oa_location", "topics", "type");
 	private static final String DETAIL_FIELDS = SUMMARY_FIELDS
-			+ ",publication_date,referenced_works,referenced_works_count,related_works";
+			+ ",publication_date,referenced_works,referenced_works_count,related_works,counts_by_year";
 
 	private final RestClient restClient;
 	private final OpenAlexProperties properties;

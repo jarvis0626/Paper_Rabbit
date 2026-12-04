@@ -23,6 +23,14 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   bool _showReferences = true;
   bool _showCitations = true;
   bool _showTruncationNotice = true;
+  bool _colorByField = false;
+
+  // Second-hop papers loaded by expanding a first-hop node.
+  final _extraNodes = <CitationGraphNode>[];
+  final _extraEdges = <CitationGraphEdge>[];
+  final _parentOf = <String, String>{};
+  final _expanded = <String>{};
+  String? _expanding;
 
   @override
   void initState() {
@@ -47,11 +55,57 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   void _load() {
     _selected = null;
     _showTruncationNotice = true;
+    _extraNodes.clear();
+    _extraEdges.clear();
+    _parentOf.clear();
+    _expanded.clear();
+    _expanding = null;
     _transformationController.value = Matrix4.identity();
     _graph = widget.paperId == null
         ? null
         : ref.read(paperRepositoryProvider).getCitationGraph(widget.paperId!);
   }
+
+  Future<void> _expand(CitationGraphNode node, CitationGraph base) async {
+    final graphAtStart = _graph;
+    setState(() => _expanding = node.id);
+    try {
+      final hop = await ref
+          .read(paperRepositoryProvider)
+          .getCitationGraph(node.id, references: 5, citations: 5);
+      if (!mounted || _graph != graphAtStart) return;
+      setState(() {
+        final known = {
+          for (final n in base.nodes) n.id,
+          for (final n in _extraNodes) n.id,
+        };
+        for (final n in hop.nodes) {
+          if (known.add(n.id)) {
+            _extraNodes.add(n);
+            _parentOf[n.id] = node.id;
+          }
+        }
+        final edgeKeys = {
+          for (final e in [...base.edges, ..._extraEdges]) _edgeKey(e),
+        };
+        for (final e in hop.edges) {
+          if (edgeKeys.add(_edgeKey(e))) _extraEdges.add(e);
+        }
+        _expanded.add(node.id);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted && _graph == graphAtStart) {
+        setState(() => _expanding = null);
+      }
+    }
+  }
+
+  static String _edgeKey(CitationGraphEdge e) => '${e.sourceId}>${e.targetId}';
 
   void _setScale(double scale) {
     _transformationController.value = Matrix4.diagonal3Values(scale, scale, 1);
@@ -82,20 +136,29 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   }
 
   Widget _buildGraph(BuildContext context, CitationGraph graph) {
-    final visibleNodes = graph.nodes.where((node) {
-      return node.kind == CitationGraphNodeKind.root ||
-          (node.kind == CitationGraphNodeKind.reference && _showReferences) ||
-          (node.kind == CitationGraphNodeKind.citation && _showCitations);
-    }).toList();
+    bool firstHopVisible(CitationGraphNode node) =>
+        node.kind == CitationGraphNodeKind.root ||
+        (node.kind == CitationGraphNodeKind.reference && _showReferences) ||
+        (node.kind == CitationGraphNodeKind.citation && _showCitations);
+    final firstHop = graph.nodes.where(firstHopVisible).toList();
+    final firstHopIds = firstHop.map((node) => node.id).toSet();
+    final visibleNodes = [
+      ...firstHop,
+      ..._extraNodes.where((n) => firstHopIds.contains(_parentOf[n.id])),
+    ];
     final visibleIds = visibleNodes.map((node) => node.id).toSet();
-    final visibleEdges = graph.edges
+    final visibleEdges = [...graph.edges, ..._extraEdges]
         .where(
           (edge) =>
               visibleIds.contains(edge.sourceId) &&
               visibleIds.contains(edge.targetId),
         )
         .toList();
-    final layout = _GraphLayout.calculate(visibleNodes);
+    final layout = _GraphLayout.calculate(visibleNodes, _parentOf);
+    final fields = {
+      for (final node in visibleNodes)
+        if (node.field != null) node.field!,
+    }.toList()..sort();
 
     return Column(
       children: [
@@ -122,6 +185,14 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
                     onSelected: (value) =>
                         setState(() => _showCitations = value),
                   ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    selected: _colorByField,
+                    avatar: const Icon(Icons.palette_outlined, size: 16),
+                    label: const Text('Colour by field'),
+                    onSelected: (value) =>
+                        setState(() => _colorByField = value),
+                  ),
                   const SizedBox(width: 16),
                   IconButton(
                     tooltip: 'Zoom out',
@@ -143,10 +214,17 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
             ),
           ),
         ),
+        if (_colorByField && fields.isNotEmpty)
+          _FieldLegend(fields: fields),
         if (_selected != null)
           _SelectionBar(
             node: _selected!,
             isRoot: _selected!.id == graph.rootId,
+            canExpand: _selected!.id != graph.rootId &&
+                !_parentOf.containsKey(_selected!.id) &&
+                !_expanded.contains(_selected!.id),
+            isExpanding: _expanding == _selected!.id,
+            onExpand: () => _expand(_selected!, graph),
             onClose: () => setState(() => _selected = null),
             onDetails: () =>
                 context.push('/papers/${Uri.encodeComponent(_selected!.id)}'),
@@ -192,6 +270,8 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
                       top: layout.positions[node.id]!.dy - _nodeHeight / 2,
                       child: _GraphNodeCard(
                         node: node,
+                        secondHop: _parentOf.containsKey(node.id),
+                        colorByField: _colorByField,
                         selected: _selected?.id == node.id,
                         onTap: () => setState(() => _selected = node),
                       ),
@@ -219,37 +299,63 @@ class _GraphLayout {
   final Map<String, Offset> positions;
   final Size size;
 
-  static _GraphLayout calculate(List<CitationGraphNode> nodes) {
-    final references = nodes
+  static _GraphLayout calculate(
+    List<CitationGraphNode> nodes,
+    Map<String, String> parentOf,
+  ) {
+    final firstHop = nodes.where((n) => !parentOf.containsKey(n.id));
+    final references = firstHop
         .where((node) => node.kind == CitationGraphNodeKind.reference)
         .toList();
-    final citations = nodes
+    final citations = firstHop
         .where((node) => node.kind == CitationGraphNodeKind.citation)
         .toList();
-    final height = math.max(
-      720.0,
-      (math.max(references.length, citations.length) + 1) * 145.0,
-    );
-    final size = Size(1200, height);
+    final kindById = {for (final n in nodes) n.id: n.kind};
+    final secondHop = nodes.where((n) => parentOf.containsKey(n.id)).toList();
+    final outerLeft = secondHop
+        .where((n) => kindById[parentOf[n.id]] == CitationGraphNodeKind.reference)
+        .toList();
+    final outerRight = secondHop
+        .where((n) => !outerLeft.contains(n))
+        .toList();
+
+    // Second-hop papers get their own outer columns, so the canvas widens.
+    final shift = secondHop.isEmpty ? 0.0 : 300.0;
+    final width = 1200 + 2 * shift;
+    final rows = [
+      references.length,
+      citations.length,
+      outerLeft.length,
+      outerRight.length,
+    ].reduce(math.max);
+    final height = math.max(720.0, (rows + 1) * 145.0);
+    final size = Size(width, height);
     final positions = <String, Offset>{};
 
-    for (final node in nodes) {
-      if (node.kind == CitationGraphNodeKind.root) {
-        positions[node.id] = Offset(size.width / 2, size.height / 2);
+    void column(List<CitationGraphNode> items, double x) {
+      for (var index = 0; index < items.length; index++) {
+        positions[items[index].id] = Offset(
+          x,
+          height * (index + 1) / (items.length + 1),
+        );
       }
     }
-    for (var index = 0; index < references.length; index++) {
-      positions[references[index].id] = Offset(
-        210,
-        height * (index + 1) / (references.length + 1),
-      );
+
+    for (final node in firstHop) {
+      if (node.kind == CitationGraphNodeKind.root) {
+        positions[node.id] = Offset(width / 2, height / 2);
+      }
     }
-    for (var index = 0; index < citations.length; index++) {
-      positions[citations[index].id] = Offset(
-        size.width - 210,
-        height * (index + 1) / (citations.length + 1),
-      );
-    }
+    column(references, shift + 210);
+    column(citations, width - shift - 210);
+
+    // Keep each expanded group next to the paper it came from.
+    double parentY(CitationGraphNode n) => positions[parentOf[n.id]]?.dy ?? 0;
+    column(outerLeft..sort((a, b) => parentY(a).compareTo(parentY(b))), 210);
+    column(
+      outerRight..sort((a, b) => parentY(a).compareTo(parentY(b))),
+      width - 210,
+    );
     return _GraphLayout(positions: positions, size: size);
   }
 }
@@ -314,22 +420,31 @@ class _EdgePainter extends CustomPainter {
 class _GraphNodeCard extends StatelessWidget {
   const _GraphNodeCard({
     required this.node,
+    required this.secondHop,
+    required this.colorByField,
     required this.selected,
     required this.onTap,
   });
 
   final CitationGraphNode node;
+  final bool secondHop;
+  final bool colorByField;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final background = switch (node.kind) {
-      CitationGraphNodeKind.root => colors.primaryContainer,
-      CitationGraphNodeKind.reference => colors.tertiaryContainer,
-      CitationGraphNodeKind.citation => colors.secondaryContainer,
-    };
+    final background = node.kind == CitationGraphNodeKind.root
+        ? colors.primaryContainer
+        : colorByField
+        ? fieldColor(node.field, Theme.of(context).brightness)
+        : secondHop
+        ? colors.surfaceContainerHighest
+        : switch (node.kind) {
+            CitationGraphNodeKind.reference => colors.tertiaryContainer,
+            _ => colors.secondaryContainer,
+          };
     final icon = switch (node.kind) {
       CitationGraphNodeKind.root => Icons.my_location,
       CitationGraphNodeKind.reference => Icons.arrow_outward,
@@ -362,6 +477,7 @@ class _GraphNodeCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(switch (node.kind) {
                       CitationGraphNodeKind.root => 'Focus paper',
+                      _ when secondHop => '2nd hop',
                       CitationGraphNodeKind.reference => 'Referenced by focus',
                       CitationGraphNodeKind.citation => 'Cites focus',
                     }, style: Theme.of(context).textTheme.labelSmall),
@@ -380,7 +496,10 @@ class _GraphNodeCard extends StatelessWidget {
                   [
                     if (node.year != null) '${node.year}',
                     '${node.citationCount} citations',
+                    if (colorByField && node.field != null) node.field!,
                   ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
               ],
@@ -396,6 +515,9 @@ class _SelectionBar extends StatelessWidget {
   const _SelectionBar({
     required this.node,
     required this.isRoot,
+    required this.canExpand,
+    required this.isExpanding,
+    required this.onExpand,
     required this.onClose,
     required this.onDetails,
     required this.onFocus,
@@ -403,6 +525,9 @@ class _SelectionBar extends StatelessWidget {
 
   final CitationGraphNode node;
   final bool isRoot;
+  final bool canExpand;
+  final bool isExpanding;
+  final VoidCallback onExpand;
   final VoidCallback onClose;
   final VoidCallback onDetails;
   final VoidCallback onFocus;
@@ -424,6 +549,17 @@ class _SelectionBar extends StatelessWidget {
               ),
             ),
             TextButton(onPressed: onDetails, child: const Text('Details')),
+            if (canExpand || isExpanding)
+              TextButton.icon(
+                onPressed: isExpanding ? null : onExpand,
+                icon: isExpanding
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.hub_outlined),
+                label: const Text('Expand'),
+              ),
             if (!isRoot)
               FilledButton.tonal(
                 onPressed: onFocus,
@@ -434,6 +570,60 @@ class _SelectionBar extends StatelessWidget {
               onPressed: onClose,
               icon: const Icon(Icons.close),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Stable colour for a research field, so the same field always looks the same.
+Color fieldColor(String? field, Brightness brightness) {
+  if (field == null) {
+    return brightness == Brightness.dark
+        ? const Color(0xFF3A3A3F)
+        : const Color(0xFFE6E6EA);
+  }
+  final hash = field.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0xFFFFFF);
+  return HSLColor.fromAHSL(
+    1,
+    (hash % 360).toDouble(),
+    0.45,
+    brightness == Brightness.dark ? 0.28 : 0.86,
+  ).toColor();
+}
+
+class _FieldLegend extends StatelessWidget {
+  const _FieldLegend({required this.fields});
+
+  final List<String> fields;
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: Row(
+          children: [
+            for (final field in fields) ...[
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: fieldColor(field, brightness),
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(field, style: Theme.of(context).textTheme.labelMedium),
+              const SizedBox(width: 14),
+            ],
           ],
         ),
       ),
@@ -459,7 +649,7 @@ class _GraphLegend extends StatelessWidget {
             const SizedBox(width: 8),
             const Expanded(
               child: Text(
-                'Drag to pan · pinch or scroll to zoom · tap a paper to explore',
+                'Drag to pan · pinch or scroll to zoom · tap a paper, then Expand to see its own links',
               ),
             ),
             Text('$nodeCount papers · $edgeCount links'),

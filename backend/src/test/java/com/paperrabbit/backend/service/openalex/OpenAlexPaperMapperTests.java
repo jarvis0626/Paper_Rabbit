@@ -46,7 +46,11 @@ class OpenAlexPaperMapperTests {
 				  }],
 				  "referenced_works": ["https://openalex.org/W2"],
 				  "referenced_works_count": 1,
-				  "related_works": ["https://openalex.org/W3"]
+				  "related_works": ["https://openalex.org/W3"],
+				  "counts_by_year": [
+				    {"year": 2025, "cited_by_count": 30},
+				    {"year": 2024, "cited_by_count": 12}
+				  ]
 				}
 				""");
 
@@ -61,6 +65,7 @@ class OpenAlexPaperMapperTests {
 		assertThat(paper.referencedWorkIds()).containsExactly("W2");
 		assertThat(paper.relatedWorkIds()).containsExactly("W3");
 		assertThat(paper.openAccess()).isTrue();
+		assertThat(paper.citationsByYear()).extracting("year").containsExactly(2024, 2025);
 	}
 
 	@Test
