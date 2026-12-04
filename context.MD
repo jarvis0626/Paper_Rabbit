@@ -7,7 +7,9 @@
 **Why it's a good FYP:** It combines a relational store (Postgres), a graph store (Neo4j), a non-trivial interactive UI (graph rendering with pan/zoom/expand), external API integration (Semantic Scholar/OpenAlex), and — with the ML extension — a real vector-search/recommendation component. It's not just CRUD with a nice theme; the graph and the ML layer give you defensible "hard parts" to discuss in a viva.
 
 **Core user journey:**
-`Sign in → Search → View paper → Explore citation graph → Bookmark papers`
+`Search → View paper → Explore citation graph → Bookmark papers`
+
+**No sign-in by design:** Paper Rabbit is a single-user research tool. It has no accounts, login or JWT. This keeps the demo friction-free and the scope focused on search, the citation graph and the library.
 
 **ML extension (recommended):** SPECTER2 paper embeddings + `pgvector` for semantic search, optionally layered with Neo4j graph-based recommendations (Node2Vec) that reuse the citation graph you already built.
 
@@ -20,7 +22,7 @@
 │        Flutter App          │
 │  (Riverpod + GoRouter+Dio)  │
 └──────────────┬───────────────┘
-               │ REST (JSON) + JWT
+               │ REST (JSON)
                ▼
 ┌─────────────────────────────┐
 │      Spring Boot Backend     │
@@ -31,7 +33,7 @@
        ▼           ▼
 ┌─────────────┐ ┌─────────────┐       ┌──────────────────────┐
 │ PostgreSQL   │ │   Neo4j     │       │ External Data Source │
-│ users,       │ │ Paper/Author│◄──────┤ Semantic Scholar API │
+│ saved papers,│ │ Paper/Author│◄──────┤ Semantic Scholar API │
 │ bookmarks,   │ │ /Institution│       │ OpenAlex API (fallback)│
 │ paper cache, │ │ CITES/WROTE │       └──────────────────────┘
 │ embeddings   │ │ /WORKS_AT   │
@@ -40,7 +42,7 @@
 ```
 
 Two databases exist because they solve different problems:
-- **Postgres** — transactional data: users, auth, bookmarks, cached paper metadata, and (later) embedding vectors via `pgvector`.
+- **Postgres** — transactional data: saved papers (library), notes, tags, cached paper metadata, and (later) embedding vectors via `pgvector`.
 - **Neo4j** — the citation graph itself. Recursive citation traversal (references, citations, 2-hop expansion) is a natural fit for a graph DB and painful in pure SQL.
 
 ---
@@ -53,14 +55,11 @@ Build in this order — each phase is independently testable and unlocks the nex
 - Set up Flutter project with the clean architecture folder structure (`core/`, `features/`, `services/`, `widgets/`).
 - Set up Spring Boot project (Maven, Java 21) with `controller/service/repository/model/dto/config/security`.
 - Set up Postgres + Neo4j locally (Docker Compose is the easiest path — one file spins up both).
-- Set up Dio interceptors in Flutter for JWT attachment and centralized error handling.
+- Set up Dio in Flutter with centralized error handling.
 - **Output:** empty but running app + empty but running API, both talking to their respective databases.
 
-### Phase 1 — Authentication
-- Backend: `POST /auth/register`, `POST /auth/login`, JWT issuing + validation filter, Spring Security config, password hashing (BCrypt).
-- Postgres: `users` table (id, email, password_hash, created_at).
-- Flutter: `features/auth/` — login/register screens, token storage (flutter_secure_storage), Riverpod `AuthProvider` that gates routing via GoRouter redirect logic.
-- **Output:** a user can register, log in, and reach a protected home screen. Logout clears the token.
+### Phase 1 — Authentication (dropped)
+- Not built. Paper Rabbit is a single-user tool, so accounts add setup cost without adding research value. The time went into the citation graph and the library instead.
 
 ### Phase 2 — External Data Ingestion Layer
 This is the backend service that talks to Semantic Scholar/OpenAlex and normalizes their responses into your own DTOs — build this *before* search, since search depends on it.
@@ -81,7 +80,7 @@ This is the backend service that talks to Semantic Scholar/OpenAlex and normaliz
 - **Output:** tapping a search result shows a full detail page with working references/citations lists (still as flat lists at this point — the graph comes next).
 
 ### Phase 5 — Bookmarks
-- Backend: `POST /bookmarks`, `DELETE /bookmarks/{id}`, `GET /bookmarks`. Postgres tables: `bookmarks` (user_id, paper_id, collection_id, created_at) and `collections` (id, user_id, name).
+- Backend: `POST /bookmarks`, `DELETE /bookmarks/{id}`, `GET /bookmarks`. Postgres tables: `saved_papers` (paper_id, reading status, notes, saved_at) and `saved_paper_tags`.
 - Flutter: `features/bookmarks/` — save/remove buttons wired into paper detail and search result cards, a bookmarks tab with collection filtering.
 - **Output:** save state persists and is reflected across search results, paper detail, and a dedicated bookmarks screen.
 
@@ -137,7 +136,7 @@ User searches "transformer attention" →
 | Weeks | Phase |
 |---|---|
 | 1–2 | Phase 0 scaffolding, Docker Compose setup |
-| 3–4 | Phase 1 auth |
+| 3–4 | Phase 2 ingestion layer (auth dropped) |
 | 5–6 | Phase 2 ingestion layer + Phase 3 search |
 | 7–8 | Phase 4 paper details |
 | 9–10 | Phase 5 bookmarks |

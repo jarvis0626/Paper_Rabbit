@@ -139,7 +139,10 @@ class PaperRepository {
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.receiveTimeout ||
         error.type == DioExceptionType.sendTimeout) {
-      return const ApiException('The request timed out. Please try again.');
+      return const ApiException(
+        'The server is waking up (free hosting sleeps when idle). '
+        'Wait about a minute, then try again.',
+      );
     }
     if (error.type == DioExceptionType.connectionError) {
       return const ApiException(

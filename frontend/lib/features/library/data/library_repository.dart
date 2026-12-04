@@ -114,6 +114,14 @@ class LibraryRepository {
     if (data is Map && data['detail'] is String) {
       return ApiException(data['detail'] as String);
     }
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return const ApiException(
+        'The server is waking up (free hosting sleeps when idle). '
+        'Wait about a minute, then try again.',
+      );
+    }
     if (error.type == DioExceptionType.connectionError) {
       return const ApiException(
         'Cannot reach the Paper Rabbit server. Check that the backend is running.',

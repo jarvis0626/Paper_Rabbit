@@ -1,178 +1,585 @@
-# Paper Rabbit
+# 🐇 Paper Rabbit
 
-Paper Rabbit is a cross-platform academic research assistant for discovering scholarly
-work, following citation trails, and maintaining a personal reading workflow. The app
-uses live [OpenAlex](https://help.openalex.org/api/) metadata rather than bundled or
-mock paper data.
+**Paper Rabbit** is an academic research assistant and discovery platform that transforms literature reviews and scholarly exploration. Instead of forcing researchers to navigate flat lists of papers, Paper Rabbit maps scholarly work into an **interactive citation graph** and provides a personal research library workflow for tracking reading progress, notes, and tags.
 
-## What works today
+The system uses live metadata from the [OpenAlex API](https://help.openalex.org/api/) (indexing over 250M+ scholarly works) rather than static or mock datasets.
 
-- Keyword and semantic academic search with pagination.
-- Paper details with authors, venue, date, topics, citation counts, abstract, original
-  source link, related work, references, and citing papers.
-- Interactive citation explorer with pan, zoom, direction-aware links, filters, and
-  progressive re-centering on any paper.
-- PostgreSQL-backed personal library with reading states, notes, tags, search, filters,
-  metadata refresh, and removal.
-- Optional Neo4j persistence for paper nodes and directed `CITES` relationships found
-  during graph exploration.
-- Explicit loading, empty, unavailable, and retry states throughout the main journey.
+## 🚀 Try It
 
-Paper Rabbit is currently a single-user prototype that can run locally or as a hosted
-staging deployment. Authentication, multi-user data isolation, PDF ingestion, and
-AI-generated summaries are not implemented. Do not publish the shared library endpoints
-to real users until authentication and per-user ownership are added.
+- **Android APK**: open the latest successful run of [Build Flutter APK](https://github.com/jarvis0626/Paper_Rabbit/actions/workflows/build-apk.yml) and download the `paper-rabbit-apk` artifact.
+- **Hosted API**: [paper-rabbit-api.onrender.com/swagger-ui.html](https://paper-rabbit-api.onrender.com/swagger-ui.html)
+- **No sign-in**: Paper Rabbit is a single-user tool with no accounts, so you can start searching straight away.
 
-## Architecture
+> The API runs on Render's free plan, which sleeps when idle. The first request can take up to a minute while the server wakes up. The app shows a "server is waking up" message if that request times out.
+
+<!-- Screenshots: add images to docs/screenshots/ and uncomment.
+| Search | Paper details | Citation graph | Library |
+|---|---|---|---|
+| ![](docs/screenshots/search.png) | ![](docs/screenshots/details.png) | ![](docs/screenshots/graph.png) | ![](docs/screenshots/library.png) |
+-->
+
+---
+
+## 📑 Table of Contents
+
+- [Overview & Key Features](#-overview--key-features)
+- [System Architecture](#-system-architecture)
+- [Backend Architecture & Components](#-backend-architecture--components)
+  - [Technology Stack](#technology-stack)
+  - [Project Structure](#backend-project-structure)
+  - [Controllers & REST Endpoints](#controllers--rest-endpoints)
+  - [Service Layer](#service-layer)
+  - [External Ingestion Engine (OpenAlex)](#external-ingestion-engine-openalex)
+  - [Citation Graph Engine & Neo4j](#citation-graph-engine--neo4j)
+  - [Relational Persistence & PostgreSQL/H2](#relational-persistence--postgresqlh2)
+  - [Error Handling & RFC 9457](#error-handling--rfc-9457)
+- [Frontend Architecture & Components](#-frontend-architecture--components)
+  - [Technology Stack](#frontend-technology-stack)
+  - [Project Structure](#frontend-project-structure)
+  - [State Management & Dependency Injection](#state-management--dependency-injection)
+  - [Navigation & Routing](#navigation--routing)
+  - [Screens & UI Features](#screens--ui-features)
+- [End-to-End Request Lifecycles](#-end-to-end-request-lifecycles)
+- [API Reference](#-api-reference)
+- [Configuration & Environment Variables](#-configuration--environment-variables)
+- [Local Development Setup](#-local-development-setup)
+- [Testing & Quality Assurance](#-testing--quality-assurance)
+- [Hosted Deployment](#-hosted-deployment)
+- [Future Roadmap](#-future-roadmap)
+
+---
+
+## 🌟 Overview & Key Features
+
+1. **Academic Search**:
+   - Keyword search and title/abstract search modes with pagination.
+   - Live retrieval of authors, publication year, venues, citation counts, open-access status, and topics.
+
+2. **Rich Paper Details**:
+   - Reconstructed abstracts from OpenAlex inverted indices.
+   - Author institutions, DOI links, direct open-access PDF/landing links via `url_launcher`.
+   - Paginated lists of referenced works (backward citations) and citing papers (forward citations).
+
+3. **Interactive Visual Citation Explorer**:
+   - Direction-aware graph rendering: visualizes papers citing the focus paper vs. papers referenced by the focus paper.
+   - Canvas pan, pinch-to-zoom, and boundary controls via `InteractiveViewer` and custom `CustomPainter`.
+   - Dynamic re-centering: tap any neighbor node to re-focus the citation graph and explore deep citation trails.
+   - Filter chips to toggle references or citations dynamically.
+
+4. **Personal Research Library**:
+   - Save papers with one tap.
+   - Multi-stage reading workflow states: `To read` (`UNREAD`), `Reading` (`READING`), `Read` (`COMPLETED`).
+   - Custom research notes (Markdown-friendly) and user-defined tags.
+   - In-library search and status filtering.
+   - Bibliographic metadata refresh without overwriting user notes or tags.
+
+5. **Dual-Database Storage Architecture**:
+   - **Relational (PostgreSQL / H2)**: Structured library state, reading statuses, notes, and tags.
+   - **Graph (Neo4j, Optional)**: Discovered paper nodes and directed `CITES` relationships for graph-based network queries.
+
+---
+
+## 🏗 System Architecture
 
 ```text
-Flutter client
-    |
-    | REST / JSON
-    v
-Spring Boot API ---------> OpenAlex API
-    |                          live scholarly metadata
-    +----> PostgreSQL
-    |      saved papers, notes, tags, reading states
-    |
-    +----> Neo4j (optional)
-           discovered Paper nodes and CITES relationships
+┌──────────────────────────────────────────────────────────────────┐
+│                   Flutter Client (Cross-Platform)                │
+│  - Presentation: Material 3, Custom Painters, InteractiveViewer   │
+│  - State & DI: Flutter Riverpod (StateNotifier / Providers)       │
+│  - Router: GoRouter (Deep-linking, path parameters)              │
+│  - Networking: Dio HTTP Client + Error Interceptor               │
+└─────────────────────────────────┬────────────────────────────────┘
+                                  │
+                                  │ REST / JSON (RFC 9457 Error Details)
+                                  ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                   Spring Boot 4.x API Gateway                    │
+│                                                                  │
+│  ┌────────────────────────┐         ┌─────────────────────────┐  │
+│  │   PaperController      │         │    LibraryController    │  │
+│  └───────────┬────────────┘         └────────────┬────────────┘  │
+│              │                                   │               │
+│  ┌───────────▼────────────┐         ┌────────────▼────────────┐  │
+│  │      PaperService      │         │   PaperLibraryService   │  │
+│  └─────┬────────────┬─────┘         └────────────┬────────────┘  │
+│        │            │                            │               │
+└────────┼────────────┼────────────────────────────┼───────────────┘
+         │            │                            │
+         ▼            ▼                            ▼
+┌─────────────────┐ ┌─────────────────┐ ┌──────────────────────────┐
+│ OpenAlex API    │ │ Neo4j Database  │ │ PostgreSQL / H2          │
+│ Live scholarly  │ │ Nodes: Paper    │ │ Tables: saved_papers,    │
+│ metadata        │ │ Edges: CITES    │ │ saved_paper_tags, Flyway │
+└─────────────────┘ └─────────────────┘ └──────────────────────────┘
 ```
 
-The Flutter client uses Riverpod for dependency injection, Dio for HTTP, and GoRouter
-for navigation. The Java 21 backend uses Spring Boot, Spring MVC, Spring Data JPA,
-Spring Data Neo4j, Flyway, PostgreSQL, and an H2-backed local/test profile.
+---
 
-## Prerequisites
+## ⚙ Backend Architecture & Components
 
-- Java 21 or newer.
-- Flutter with a Dart SDK compatible with `^3.12.2`.
-- Docker Desktop or another Docker Compose implementation only if local PostgreSQL and
-  Neo4j persistence are wanted.
+### Technology Stack
 
-An OpenAlex API key is optional for development, but is recommended for sustained use.
+- **Language & Runtime**: Java 21 LTS
+- **Framework**: Spring Boot 4.1.0 (Spring MVC, Spring Data JPA, Spring Data Neo4j)
+- **Database Migrations**: Flyway
+- **Databases**:
+  - Production: PostgreSQL 16+
+  - Development / Testing: Embedded H2 database (in-memory or file-backed)
+  - Graph Store (Optional): Neo4j 5.x
+- **Documentation**: Springdoc OpenAPI / Swagger UI 2.5.0
+- **Build Tool**: Maven (`mvnw` / `mvnw.cmd`)
 
-## Local setup
+---
 
-### 1. Start the backend
+### Backend Project Structure
 
-The default `local` profile needs no Docker and persists its H2 database under the
-ignored `backend/.data` directory:
+```text
+backend/src/main/java/com/paperrabbit/backend/
+├── PaperRabbitBackendApplication.java     # Application entry point
+├── config/
+│   ├── OpenAlexConfig.java               # Configures RestClient bean with timeouts & SSL
+│   ├── OpenAlexProperties.java           # Configuration properties for OpenAlex API
+│   └── WebConfig.java                    # Global CORS policy & allowed browser origins
+├── controller/
+│   ├── PaperController.java              # /api/papers endpoints (search, details, graph)
+│   └── LibraryController.java            # /api/library endpoints (CRUD for saved papers)
+├── dto/
+│   ├── AuthorDto.java                    # Author representation
+│   ├── TopicDto.java                     # Scientific topic metadata
+│   ├── PaperSummaryDto.java              # Compact paper metadata for search & lists
+│   ├── PaperDetailsDto.java              # Detailed paper representation
+│   ├── CitationGraphDto.java             # Graph container (root, nodes, edges, truncated)
+│   ├── CitationGraphNodeDto.java         # Node in citation graph (kind: root/reference/citation)
+│   ├── CitationGraphEdgeDto.java         # Directed edge (sourceId, targetId, relationship)
+│   ├── LibraryPaperDto.java              # Saved paper response DTO
+│   ├── SavePaperRequest.java             # Request body to bookmark a paper
+│   ├── UpdateLibraryPaperRequest.java    # Request body to update notes/tags/status
+│   └── PageResponse.java                 # Generic paginated wrapper
+├── exception/
+│   ├── GlobalExceptionHandler.java       # Translates exceptions into RFC 9457 Problem Details
+│   ├── PaperNotFoundException.java       # 404 when OpenAlex paper is not found
+│   ├── LibraryPaperNotFoundException.java# 404 when saved paper is not found
+│   └── UpstreamServiceException.java     # 502/429 when OpenAlex fails or throttles
+├── graph/
+│   ├── CitationGraphStore.java           # Interface for citation persistence
+│   └── Neo4jCitationGraphStore.java      # Neo4j implementation (MERGE Paper, MERGE CITES)
+├── library/
+│   ├── ReadingStatus.java                # Enum: UNREAD, READING, COMPLETED
+│   ├── SavedPaper.java                   # JPA Entity mapped to saved_papers table
+│   └── SavedPaperRepository.java         # Spring Data JPA Repository
+└── service/
+    ├── PaperApiClient.java               # External API abstraction
+    ├── PaperService.java                 # Search, metadata, and citation graph aggregation
+    ├── PaperLibraryService.java          # Personal library business logic & transactions
+    ├── SearchMode.java                   # Enum: KEYWORD ("search"), SEMANTIC ("default.search")
+    └── openalex/
+        ├── OpenAlexApiClient.java        # HTTP client with retry, exponential backoff, rate limit handling
+        └── OpenAlexPaperMapper.java      # Reconstructs inverted abstracts, authors, and topics
+```
 
+---
+
+### Controllers & REST Endpoints
+
+1. **`PaperController`** (`/api/papers`):
+   - `GET /api/papers/search?q={query}&mode={keyword|semantic}&page={page}&pageSize={pageSize}`
+   - `GET /api/papers/{paperId}` (e.g. `W2741809807`)
+   - `GET /api/papers/{paperId}/related?limit={limit}`
+   - `GET /api/papers/{paperId}/references?page={page}&pageSize={pageSize}`
+   - `GET /api/papers/{paperId}/citations?page={page}&pageSize={pageSize}`
+   - `GET /api/papers/{paperId}/graph?referenceLimit={refLimit}&citationLimit={citLimit}`
+
+2. **`LibraryController`** (`/api/library`):
+   - `GET /api/library?status={status}&tag={tag}&q={query}`
+   - `POST /api/library` (Body: `SavePaperRequest`)
+   - `GET /api/library/{paperId}`
+   - `PUT /api/library/{paperId}` (Body: `UpdateLibraryPaperRequest`)
+   - `DELETE /api/library/{paperId}`
+
+---
+
+### Service Layer
+
+- **`PaperService`**: Validates OpenAlex work identifiers (matching `W\d{1,20}`), orchestrates upstream calls, assembles citation graph nodes and directional edges, and delegates graph persistence to `CitationGraphStore`.
+- **`PaperLibraryService`**: Manages personal paper records with `@Transactional` semantics. Handles upserting records, updating reading statuses, synchronizing tags (in `saved_paper_tags`), and filtering by status, tag, or title/author substring matches.
+
+---
+
+### External Ingestion Engine (OpenAlex)
+
+- **`OpenAlexApiClient`**:
+  - Communicates with OpenAlex's `/works` endpoints.
+  - Implements bounded connect (`5s`) and read (`20s`) timeouts.
+  - Features exponential backoff and retry policies for HTTP 429 (rate-limited) and 5xx server errors.
+- **`OpenAlexPaperMapper`**:
+  - OpenAlex stores abstracts as an **inverted index** (`abstract_inverted_index: { "word": [position_0, position_5] }`) to respect publisher copyrights. `OpenAlexPaperMapper` reconstructs the linear prose string deterministically.
+  - Extracts topics, affiliations, landing page URLs, and open-access PDF links.
+
+---
+
+### Citation Graph Engine & Neo4j
+
+- **Neighborhood Construction**: When `/api/papers/{id}/graph` is invoked:
+  1. Root paper metadata is fetched.
+  2. Up to `referenceLimit` (default 8) reference IDs are resolved into paper summaries.
+  3. Up to `citationLimit` (default 8) citing works are queried via `cites:{paperId}` filter.
+  4. Directed edges are built:
+     - `root -> reference` (Kind: `reference`, edge label: `cites`)
+     - `citation -> root` (Kind: `citation`, edge label: `cites`)
+- **Fault-Tolerant Persistence**: `Neo4jCitationGraphStore` executes Cypher queries to `MERGE` nodes and `CREATE UNIQUE` / `MERGE` relationships. If Neo4j is offline or disabled, graph operations fail gracefully with a log warning while still returning the live graph to the client.
+
+---
+
+### Relational Persistence & PostgreSQL/H2
+
+Schema migrations are managed by Flyway (`db/migration/V1__create_personal_library.sql`):
+
+```sql
+CREATE TABLE saved_papers (
+    paper_id VARCHAR(64) PRIMARY KEY,
+    title VARCHAR(1000) NOT NULL,
+    authors TEXT NOT NULL,
+    publication_year INTEGER,
+    venue VARCHAR(500),
+    citation_count INTEGER NOT NULL DEFAULT 0,
+    external_url VARCHAR(2000),
+    reading_status VARCHAR(32) NOT NULL DEFAULT 'UNREAD',
+    notes TEXT,
+    saved_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE TABLE saved_paper_tags (
+    paper_id VARCHAR(64) NOT NULL REFERENCES saved_papers(paper_id) ON DELETE CASCADE,
+    tag VARCHAR(64) NOT NULL,
+    PRIMARY KEY (paper_id, tag)
+);
+```
+
+---
+
+### Error Handling & RFC 9457
+
+The backend adheres to **RFC 9457 Problem Details for HTTP APIs**. Any validation error, missing resource, or upstream timeout yields a standard JSON payload:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Paper W2741809807 was not found in the personal library.",
+  "instance": "/api/library/W2741809807"
+}
+```
+
+---
+
+## 📱 Frontend Architecture & Components
+
+### Frontend Technology Stack
+
+- **Framework**: Flutter (Dart SDK `^3.12.2`)
+- **Platforms Supported**: Web, Android, iOS, Windows, macOS, Linux
+- **State Management**: `flutter_riverpod` (`^3.3.2`)
+- **Routing**: `go_router` (`^17.3.0`)
+- **HTTP Client**: `dio` (`^5.10.0`)
+- **System Integrations**: `url_launcher` (`^6.3.2`) for opening external DOIs and PDF URLs
+
+---
+
+### Frontend Project Structure
+
+```text
+frontend/lib/
+├── main.dart                                   # Application bootstrap & Theme setup
+├── core/
+│   ├── api_config.dart                         # Base URL configuration (environment or hosted)
+│   ├── api_exception.dart                      # Client-side exception and error mapper
+│   └── router.dart                             # GoRouter route declarations & redirects
+├── features/
+│   ├── home_screen.dart                        # Discovery hub & entry point
+│   ├── search_screen.dart                      # Keyword/semantic search & paginated list
+│   ├── bookmarks_screen.dart                   # Personal research library & workflow manager
+│   ├── graph_screen.dart                       # Interactive visual citation explorer
+│   ├── library/
+│   │   └── data/
+│   │       ├── library_models.dart             # LibraryPaper, ReadingStatus enum & mappings
+│   │       └── library_repository.dart         # Riverpod provider & Dio HTTP client for library
+│   └── papers/
+│       ├── data/
+│       │   ├── paper_models.dart               # PaperDetails, PaperSummary, CitationGraph models
+│       │   └── paper_repository.dart           # Riverpod provider & Dio HTTP client for papers
+│       └── presentation/
+│           ├── paper_card.dart                 # Reusable paper summary card
+│           └── paper_details_screen.dart       # Full metadata, references, citations & actions
+```
+
+---
+
+### State Management & Dependency Injection
+
+- **Riverpod Providers**:
+  - `paperRepositoryProvider`: Injects singleton `PaperRepository` initialized with `Dio`.
+  - `libraryRepositoryProvider`: Injects singleton `LibraryRepository` for library operations.
+- **Async Handling**: Screens manage asynchronous lifecycles using `FutureBuilder` or `ConsumerStatefulWidget` methods with explicit loading indicators, error snackbars, and retry buttons.
+
+---
+
+### Navigation & Routing
+
+Configured in `core/router.dart` with declarative GoRouter paths:
+
+| Path | Destination Screen | Description |
+| --- | --- | --- |
+| `/` | Redirects to `/home` | Root landing redirect |
+| `/home` | `HomeScreen` | Overview and quick action tiles |
+| `/search` | `SearchScreen` | Academic paper search interface |
+| `/library` | `BookmarksScreen` | Personal saved papers and reading tracker |
+| `/bookmarks`| Redirects to `/library`| Alias for backward compatibility |
+| `/papers/:paperId` | `PaperDetailsScreen` | Detailed view for paper ID (e.g. `W2741809807`) |
+| `/graph` | `GraphScreen` | Empty state prompting search |
+| `/graph/:paperId` | `GraphScreen` | Active visual citation graph for target paper |
+
+---
+
+### Screens & UI Features
+
+#### 1. Home Screen (`HomeScreen`)
+- Clean Material 3 landing dashboard.
+- Highlights key features: Search, Interactive Graph, and Reading Workflow.
+- Quick navigation buttons to jump directly into literature search.
+
+#### 2. Search Screen (`SearchScreen`)
+- Search bar supporting **Keyword** and **Semantic (Title/Abstract)** modes.
+- Paginated results with previous/next pagination controls.
+- Renders results using `PaperCard` widgets showing title, authors, venue, year, citation count, open access badges, and topics.
+- Quick action to open paper details or view directly in the Citation Graph.
+
+#### 3. Paper Details Screen (`PaperDetailsScreen`)
+- Displays full reconstructed abstract, publication date, venue, citation metrics, and topic tags.
+- Direct links to DOI and Publisher Landing Pages using `url_launcher`.
+- **References** and **Citing Works** tabs with independent pagination.
+- **Save to Library** modal: lets researchers assign an initial status (`To read`, `Reading`, `Read`), add custom research notes, and attach comma-separated tags.
+- Direct shortcut to open the paper in the **Citation Explorer**.
+
+#### 4. Citation Graph Screen (`GraphScreen`)
+- Custom 2D canvas built with Flutter's `InteractiveViewer` and `CustomPaint`.
+- **Direction-Aware Nodes**:
+  - **Focus Paper** (Center): Primary paper under inspection.
+  - **References** (Left column): Prior works referenced by the focus paper.
+  - **Cited By** (Right column): Subsequent works that cited the focus paper.
+- **Custom Edge Painter** (`_EdgePainter`): Draws directed arrows indicating citation direction (`A -> B` where A cites B).
+- **Interactive Controls**:
+  - Filter chips to toggle References and Citations on/off.
+  - Zoom in (`+25%`), Zoom out (`-25%`), and Reset view buttons.
+  - Selection bar: Tap any node to preview title, view full details, or click **Make focus** to re-center the graph on that paper.
+
+#### 5. Research Library Screen (`BookmarksScreen`)
+- Filter papers by Reading Workflow status using a `SegmentedButton`:
+  - **All**
+  - **To read** (`UNREAD`)
+  - **Reading** (`READING`)
+  - **Read** (`COMPLETED`)
+- Real-time text search across saved titles, authors, and notes.
+- In-place editing of notes and tags via dialog.
+- Single-click dropdown to advance reading status.
+- Direct metadata refresh from OpenAlex to sync latest citation metrics.
+
+---
+
+## 🔄 End-to-End Request Lifecycles
+
+### 1. Literature Search Flow
+```text
+User types query in Flutter UI
+  │
+  ├─> Dio GET /api/papers/search?q=transformer&mode=keyword&page=1&pageSize=10
+  │     │
+  │     └─> PaperController.search()
+  │           │
+  │           └─> OpenAlexApiClient.search()
+  │                 │
+  │                 ├─> HTTP GET https://api.openalex.org/works?search=transformer...
+  │                 │
+  │                 └─> OpenAlexPaperMapper: parses inverted abstract & authors
+  │
+  └─< Receives PageResponse<PaperSummaryDto> -> Renders PaperCard list
+```
+
+### 2. Visual Citation Exploration Flow
+```text
+User clicks "Explore graph" on Paper W2741809807
+  │
+  ├─> GoRouter navigates to /graph/W2741809807
+  │     │
+  │     └─> Dio GET /api/papers/W2741809807/graph?referenceLimit=8&citationLimit=8
+  │           │
+  │           └─> PaperService.getCitationGraph()
+  │                 │
+  │                 ├─> Fetches root paper metadata
+  │                 ├─> Resolves top 8 referenced papers
+  │                 ├─> Queries top 8 citing papers via cites:W2741809807
+  │                 ├─> Assembles directed edges (cites) & node layout positions
+  │                 │
+  │                 └─> (Async) Neo4jCitationGraphStore.save(graph) [Best effort]
+  │
+  └─< Receives CitationGraphDto -> Renders Interactive Canvas with _EdgePainter
+```
+
+### 3. Personal Library Management Flow
+```text
+User saves paper to library with status "READING", note "Important attention paper", tag "nlp"
+  │
+  ├─> Dio POST /api/library
+  │     │
+  │     └─> LibraryController.save()
+  │           │
+  │           └─> PaperLibraryService.save()
+  │                 │
+  │                 └─> SavedPaperRepository.save(SavedPaper)
+  │                       │
+  │                       └─> Inserts/Updates PostgreSQL saved_papers & saved_paper_tags
+  │
+  └─< Receives LibraryPaperDto -> Updates UI state across library and details screens
+```
+
+---
+
+## 📡 API Reference
+
+### Paper Endpoints
+
+| Method | Endpoint | Query Parameters | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/papers/search` | `q` (string), `mode` (`keyword` \| `semantic`), `page` (int), `pageSize` (int) | Searches academic papers from OpenAlex. |
+| `GET` | `/api/papers/{paperId}` | *None* | Returns full paper details including abstract and topics. |
+| `GET` | `/api/papers/{paperId}/related` | `limit` (int, default 10) | Returns related papers identified by OpenAlex. |
+| `GET` | `/api/papers/{paperId}/references` | `page` (int), `pageSize` (int) | Paginated list of papers referenced by this work. |
+| `GET` | `/api/papers/{paperId}/citations` | `page` (int), `pageSize` (int) | Paginated list of works that cite this paper. |
+| `GET` | `/api/papers/{paperId}/graph` | `referenceLimit` (int, default 8), `citationLimit` (int, default 8) | Returns citation neighborhood with nodes and directed edges. |
+
+### Library Endpoints
+
+| Method | Endpoint | Request Body | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/library` | *None* (Query: `status`, `tag`, `q`) | Lists saved papers with optional workflow filters. |
+| `POST` | `/api/library` | `SavePaperRequest` JSON | Saves or updates a paper in the library. |
+| `GET` | `/api/library/{paperId}` | *None* | Retrieves a specific saved paper by ID. |
+| `PUT` | `/api/library/{paperId}` | `UpdateLibraryPaperRequest` JSON | Updates reading status, notes, and tags. |
+| `DELETE`| `/api/library/{paperId}` | *None* | Removes a paper from the personal library. |
+
+---
+
+## 🔧 Configuration & Environment Variables
+
+Backend settings can be configured via environment variables or a `backend/.env` file:
+
+| Variable | Purpose | Default Value | Required? |
+| :--- | :--- | :--- | :--- |
+| `SERVER_PORT` | Local backend HTTP port | `8081` | No |
+| `SPRING_PROFILES_ACTIVE` | Active Spring profile (`local`, `production`) | `local` | No |
+| `DB_URL` | PostgreSQL JDBC connection URL | `jdbc:postgresql://localhost:5432/paperrabbit_db` | In production |
+| `DB_USERNAME` | PostgreSQL database user | `paper_rabbit` | In production |
+| `DB_PASSWORD` | PostgreSQL database password | *(empty)* | In production |
+| `NEO4J_URI` | Neo4j Bolt connection URI | `bolt://localhost:7687` | If Neo4j enabled |
+| `NEO4J_USERNAME` | Neo4j user | `neo4j` | If Neo4j enabled |
+| `NEO4J_PASSWORD` | Neo4j password | *(empty)* | If Neo4j enabled |
+| `GRAPH_PERSISTENCE_ENABLED` | Enable persisting graph nodes/edges to Neo4j | `false` | No |
+| `OPENALEX_BASE_URL` | Base URL for OpenAlex API | `https://api.openalex.org` | No |
+| `OPENALEX_API_KEY` | Optional OpenAlex Bearer API token | *(empty)* | Recommended for high volume |
+| `OPENALEX_CONNECT_TIMEOUT`| Upstream connection timeout | `5s` | No |
+| `OPENALEX_READ_TIMEOUT` | Upstream read timeout | `20s` | No |
+| `OPENALEX_MAX_ATTEMPTS` | Maximum retry attempts on 429/5xx | `3` | No |
+| `OPENALEX_INITIAL_BACKOFF`| Initial delay before retry | `250ms` | No |
+| `APP_ALLOWED_ORIGINS` | CORS allowed browser origins | `http://localhost:3000,http://localhost:8081` | No |
+
+---
+
+## 🚀 Local Development Setup
+
+### Prerequisites
+
+- **Java Development Kit (JDK)**: Version 21 or newer.
+- **Flutter SDK**: Version compatible with Dart `^3.12.2`.
+- **Docker / Docker Compose** (Optional): Only needed if running local PostgreSQL and Neo4j containers.
+
+---
+
+### 1. Start the Backend
+
+The default `local` profile uses an embedded, file-backed **H2 database** (stored in `backend/.data/`) and requires no external Docker services:
+
+**Windows (PowerShell)**:
 ```powershell
 Set-Location backend
 .\mvnw.cmd spring-boot:run
 ```
 
-On macOS or Linux, use:
-
+**macOS / Linux**:
 ```bash
+cd backend
 ./mvnw spring-boot:run
 ```
 
-Flyway creates or upgrades the personal-library schema before Hibernate validates it.
-Once ready:
+Once started:
+- **API Base**: `http://localhost:8081/api`
+- **Swagger UI**: `http://localhost:8081/swagger-ui.html`
+- **OpenAPI JSON Docs**: `http://localhost:8081/api-docs`
+- **Actuator Health Check**: `http://localhost:8081/actuator/health`
 
-- API base: `http://localhost:8081/api`
-- Swagger UI: `http://localhost:8081/swagger-ui.html`
-- OpenAPI JSON: `http://localhost:8081/api-docs`
-- Health: `http://localhost:8081/actuator/health`
+*(Note: Port 8081 is configured by default to avoid conflicts with Oracle Database or default services on port 8080).*
 
-Port 8081 is intentional because Oracle Database commonly occupies port 8080 on Windows.
-To use PostgreSQL and Neo4j locally instead, copy `.env.example` to `.env`, run
-`docker compose up -d`, then set `$env:SPRING_PROFILES_ACTIVE='production'` before
-starting the backend.
+---
 
-### 2. Start Flutter
+### 2. Start the Frontend (Flutter)
 
-In another terminal:
+In a separate terminal:
 
+**Windows (PowerShell)**:
 ```powershell
 Set-Location frontend
 flutter pub get
-flutter run -d chrome --web-port 3000
+flutter run -d chrome --web-port 3000 --dart-define=API_BASE_URL=http://localhost:8081
 ```
 
-All clients default to the hosted HTTPS API at
-`https://paper-rabbit-api.onrender.com`. To use the local backend instead, pass
-`--dart-define=API_BASE_URL=http://10.0.2.2:8081` for an Android emulator or
-`--dart-define=API_BASE_URL=http://localhost:8081` for web and desktop.
-
-## Hosted staging deployment
-
-The repository includes a multi-stage backend `Dockerfile` and a root `render.yaml`
-Blueprint. On Render:
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jarvis0626/Paper_Rabbit)
-
-1. Create a Blueprint and connect `jarvis0626/Paper_Rabbit`.
-2. Render creates the API and PostgreSQL database in Singapore and injects the database
-   credentials without committing them.
-3. Wait for `/actuator/health` to become healthy. The checked-in client already uses
-   `https://paper-rabbit-api.onrender.com` by default.
-4. Build the Android App Bundle:
-
+**Mobile Emulator (Android)**:
 ```powershell
-flutter build appbundle --release
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8081
 ```
 
-HTTPS is required for a release deployment. Render's free service is suitable only for
-staging: it sleeps after inactivity, and free PostgreSQL expires after 30 days. Upgrade
-both resources before relying on them for a Play Store release. Add authentication and
-per-user library ownership before giving the hosted URL to multiple users.
+*(If `--dart-define=API_BASE_URL` is omitted, the frontend automatically defaults to the hosted staging API at `https://paper-rabbit-api.onrender.com`).*
 
-## Configuration
+---
 
-The main backend settings are environment variables or entries in `backend/.env`:
+### 3. Optional: Running with Docker Compose (Postgres + Neo4j)
 
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `SERVER_PORT` | Local backend port | `8081` |
-| `DB_URL` | PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/paperrabbit_db` |
-| `DB_USERNAME` | PostgreSQL user | `paper_rabbit` |
-| `DB_PASSWORD` | PostgreSQL password | required |
-| `NEO4J_URI` | Neo4j Bolt endpoint | `bolt://localhost:7687` |
-| `NEO4J_USERNAME` | Neo4j user | `neo4j` |
-| `NEO4J_PASSWORD` | Neo4j password | required by the driver configuration |
-| `GRAPH_PERSISTENCE_ENABLED` | Persist explored citation graphs | `false` |
-| `OPENALEX_API_KEY` | Optional OpenAlex bearer token | empty |
-| `APP_ALLOWED_ORIGINS` | Comma-separated browser origins | localhost ports 3000 and 8081 |
+To test against production-grade PostgreSQL and Neo4j locally:
 
-OpenAlex connection timeouts, retry attempts, and backoff can also be overridden with
-the `OPENALEX_CONNECT_TIMEOUT`, `OPENALEX_READ_TIMEOUT`, `OPENALEX_MAX_ATTEMPTS`, and
-`OPENALEX_INITIAL_BACKOFF` variables.
+1. Copy `.env.example` to `backend/.env` and supply passwords.
+2. Spin up the containers:
+   ```bash
+   docker compose up -d
+   ```
+3. Run the backend with the production profile:
+   ```powershell
+   $env:SPRING_PROFILES_ACTIVE="production"
+   .\mvnw.cmd spring-boot:run
+   ```
 
-## API overview
+---
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/papers/search` | Keyword or semantic paper search |
-| `GET` | `/api/papers/{paperId}` | Full paper metadata |
-| `GET` | `/api/papers/{paperId}/related` | Related papers |
-| `GET` | `/api/papers/{paperId}/references` | Works referenced by the paper |
-| `GET` | `/api/papers/{paperId}/citations` | Works that cite the paper |
-| `GET` | `/api/papers/{paperId}/graph` | Directed citation neighborhood |
-| `GET` | `/api/library` | List and filter saved papers |
-| `POST` | `/api/library` | Save or refresh a paper |
-| `GET` | `/api/library/{paperId}` | Read one saved paper |
-| `PUT` | `/api/library/{paperId}` | Update status, notes, and tags |
-| `DELETE` | `/api/library/{paperId}` | Remove a saved paper |
+## 🧪 Testing & Quality Assurance
 
-Search accepts `mode=keyword` or `mode=semantic`, `page`, and `pageSize`. Library list
-filters include `status`, `tag`, and `q`. Validation and upstream failures use RFC 9457
-Problem Details responses with stable application error codes.
+### Backend Automated Test Suite
 
-## Testing and verification
-
-Backend tests use H2, run the real Flyway migration, and validate the JPA model against
-that migrated schema:
+Runs Flyway migrations on H2, validates JPA entities, mocks external OpenAlex JSON payloads, tests citation graph assembly, and validates error translations:
 
 ```powershell
 Set-Location backend
 .\mvnw.cmd test
 ```
 
-Flutter checks:
+### Frontend Static Analysis & Unit Tests
 
 ```powershell
 Set-Location frontend
@@ -181,31 +588,28 @@ flutter test
 flutter build web --release
 ```
 
-The current automated suite covers OpenAlex mapping and failure conversion, search-mode
-validation, citation direction and persistence fallback, personal-library CRUD and
-filters, client model parsing, app navigation, paper cards, and the library empty state.
+---
 
-## Reliability and data behavior
+## ☁ Hosted Deployment
 
-- OpenAlex calls have bounded connect/read timeouts, retry only rate-limit and server
-  failures, and use exponential backoff.
-- Missing abstracts and optional metadata are shown as unavailable, not invented.
-- Citation graph persistence is best-effort; Neo4j downtime does not block a live graph.
-- Re-saving a library paper refreshes bibliographic metadata without overwriting notes,
-  tags, or reading status.
-- Secrets belong in the ignored `.env` file and are never required in source control.
+The repository is pre-configured for automated staging deployment on **Render** via `render.yaml` and the multi-stage backend `Dockerfile`.
 
-## Roadmap
+### Render Blueprint Components:
+1. **Web Service**: Dockerized Java 21 Spring Boot API deployed in the Singapore region (`singapore`).
+2. **Managed PostgreSQL**: Relational database instance with credentials injected into environment variables.
 
-- Add authentication before any hosted multi-user deployment.
-- Introduce an AI provider interface, consent and cost controls, and evidence-linked
-  summaries only after selecting a production provider.
-- Add PDF ingestion and section-aware reading tools.
-- Add cached graph reads and deeper multi-hop graph expansion.
-- Add end-to-end tests against containerized PostgreSQL and Neo4j in CI.
-- Add hybrid configuration for website and app to work together webdsite allows researchers to use the provide research papers to add as citations, build references etc.
+---
 
-## License
+## 🗺 Future Roadmap
 
-No open-source license has been selected yet. All rights remain with the repository
-owner until a license file is added.
+- 🧠 **Vector Search & ML Embeddings**: Integration of SPECTER2 document embeddings with PostgreSQL `pgvector` for semantic similarity exploration.
+- 🕸 **Graph-Based Paper Recommendations**: Offline Node2Vec graph embeddings over Neo4j citation subgraphs to recommend structural neighbors.
+- 📄 **PDF Extraction & In-App Reader**: Direct PDF document rendering with section-aware highlighting and annotation tools.
+- 🌐 **Multi-Hop Graph Traversal**: Deep 2-hop / 3-hop graph expansion with client-side clustering and community detection.
+- 🔗 **Hybrid Website + App**: A companion website that works with the app, so researchers can use the papers they find to add citations and build reference lists.
+
+---
+
+## 📄 License
+
+All rights reserved by the repository owner. An open-source license will be designated in a future release.
