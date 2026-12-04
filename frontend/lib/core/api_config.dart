@@ -1,6 +1,6 @@
 abstract final class ApiConfig {
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static const _hostedBaseUrl = 'https://paper-rabbit-api.onrender.com';
+  static const _hostedBaseUrl = 'https://13-206-135-111.sslip.io';
 
   static String get baseUrl {
     if (_configuredBaseUrl.isNotEmpty) {

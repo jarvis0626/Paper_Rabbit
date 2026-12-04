@@ -7,10 +7,10 @@ The system uses live metadata from the [OpenAlex API](https://help.openalex.org/
 ## 🚀 Try It
 
 - **Android APK**: open the latest successful run of [Build Flutter APK](https://github.com/jarvis0626/Paper_Rabbit/actions/workflows/build-apk.yml) and download the `paper-rabbit-apk` artifact.
-- **Hosted API**: [paper-rabbit-api.onrender.com/swagger-ui.html](https://paper-rabbit-api.onrender.com/swagger-ui.html)
+- **Hosted API (AWS, Mumbai)**: [13-206-135-111.sslip.io/swagger-ui.html](https://13-206-135-111.sslip.io/swagger-ui.html)
 - **No sign-in**: Paper Rabbit is a single-user tool with no accounts, so you can start searching straight away.
 
-> The API runs on Render's free plan, which sleeps when idle. The first request can take up to a minute while the server wakes up. The app shows a "server is waking up" message if that request times out.
+> The API runs on an always-on AWS EC2 server, so there is no cold-start delay.
 
 <!-- Screenshots: add images to docs/screenshots/ and uncomment.
 | Search | Paper details | Citation graph | Library |
@@ -59,12 +59,16 @@ The system uses live metadata from the [OpenAlex API](https://help.openalex.org/
    - Reconstructed abstracts from OpenAlex inverted indices.
    - Author institutions, DOI links, direct open-access PDF/landing links via `url_launcher`.
    - Paginated lists of referenced works (backward citations) and citing papers (forward citations).
+   - **Citations per year** bar chart built from OpenAlex `counts_by_year`, with total and peak year.
+   - **Cite this paper** in APA 7, MLA 9, IEEE or BibTeX, with one-tap copy.
 
 3. **Interactive Visual Citation Explorer**:
    - Direction-aware graph rendering: visualizes papers citing the focus paper vs. papers referenced by the focus paper.
    - Canvas pan, pinch-to-zoom, and boundary controls via `InteractiveViewer` and custom `CustomPainter`.
    - Dynamic re-centering: tap any neighbor node to re-focus the citation graph and explore deep citation trails.
    - Filter chips to toggle references or citations dynamically.
+   - **2-hop expansion**: select a neighbor and tap *Expand* to load its own references and citing papers into outer columns, without losing the current view.
+   - **Colour by field**: colour every node by the research field of its main OpenAlex topic, with a legend, to spot cross-disciplinary links.
 
 4. **Personal Research Library**:
    - Save papers with one tap.
@@ -72,6 +76,7 @@ The system uses live metadata from the [OpenAlex API](https://help.openalex.org/
    - Custom research notes (Markdown-friendly) and user-defined tags.
    - In-library search and status filtering.
    - Bibliographic metadata refresh without overwriting user notes or tags.
+   - **Export the library as BibTeX** for LaTeX, Zotero or Overleaf.
 
 5. **Dual-Database Storage Architecture**:
    - **Relational (PostgreSQL / H2)**: Structured library state, reading statuses, notes, and tags.
@@ -456,7 +461,7 @@ User saves paper to library with status "READING", note "Important attention pap
 | `GET` | `/api/papers/{paperId}/related` | `limit` (int, default 10) | Returns related papers identified by OpenAlex. |
 | `GET` | `/api/papers/{paperId}/references` | `page` (int), `pageSize` (int) | Paginated list of papers referenced by this work. |
 | `GET` | `/api/papers/{paperId}/citations` | `page` (int), `pageSize` (int) | Paginated list of works that cite this paper. |
-| `GET` | `/api/papers/{paperId}/graph` | `referenceLimit` (int, default 8), `citationLimit` (int, default 8) | Returns citation neighborhood with nodes and directed edges. |
+| `GET` | `/api/papers/{paperId}/graph` | `references` (int, default 12), `citations` (int, default 12) | Returns citation neighborhood with nodes and directed edges. |
 
 ### Library Endpoints
 
@@ -547,7 +552,7 @@ flutter run -d chrome --web-port 3000 --dart-define=API_BASE_URL=http://localhos
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8081
 ```
 
-*(If `--dart-define=API_BASE_URL` is omitted, the frontend automatically defaults to the hosted staging API at `https://paper-rabbit-api.onrender.com`).*
+*(If `--dart-define=API_BASE_URL` is omitted, the frontend automatically defaults to the hosted AWS API at `https://13-206-135-111.sslip.io`).*
 
 ---
 
@@ -592,11 +597,23 @@ flutter build web --release
 
 ## ☁ Hosted Deployment
 
-The repository is pre-configured for automated staging deployment on **Render** via `render.yaml` and the multi-stage backend `Dockerfile`.
+The backend runs on **AWS in Mumbai (`ap-south-1`)**. The scripts that create and update it are in [`deploy/aws/`](deploy/aws/).
 
-### Render Blueprint Components:
-1. **Web Service**: Dockerized Java 21 Spring Boot API deployed in the Singapore region (`singapore`).
-2. **Managed PostgreSQL**: Relational database instance with credentials injected into environment variables.
+```text
+Flutter app ──HTTPS──▶ EC2 t3.micro (Amazon Linux 2023, Elastic IP)
+                        ├─ Caddy: automatic Let's Encrypt HTTPS for <ip>.sslip.io
+                        └─ Docker: Spring Boot API (backend/Dockerfile)
+                                │  PostgreSQL over TLS, port 5432
+                                ▼
+                       RDS PostgreSQL db.t4g.micro (private, encrypted, 7-day backups)
+```
+
+- **Security**: the database is not publicly reachable. Its security group only accepts the API server's security group. The DB password is generated at setup and stored only in SSM Parameter Store as a `SecureString`. The server reads it through its IAM role. No SSH port is open; administration goes through SSM Session Manager.
+- **Create**: `bash deploy/aws/create.sh` (one-off, about 15 minutes).
+- **Update after a push to `main`**: `bash deploy/aws/redeploy.sh` pulls the latest code on the server, rebuilds the image and restarts the containers.
+- **Cost**: about $31/month on demand (EC2 ~$8, RDS ~$15, storage ~$3.50, public IPv4 ~$3.65).
+
+`render.yaml` is kept for the earlier free Render deployment.
 
 ---
 
