@@ -277,6 +277,31 @@ class CitationGraph {
   final bool truncated;
 }
 
+/// A paper missing from the library, with the saved papers that point to it.
+class Suggestion {
+  const Suggestion({
+    required this.paper,
+    required this.isRecent,
+    required this.because,
+  });
+
+  factory Suggestion.fromJson(Map<String, dynamic> json) => Suggestion(
+    paper: PaperSummary.fromJson(
+      (json['paper'] as Map? ?? const {}).cast<String, dynamic>(),
+    ),
+    isRecent: json['kind'] == 'RECENT',
+    because: _objects(
+      json['because'],
+    ).map((item) => item['title'] as String? ?? 'Untitled paper').toList(),
+  );
+
+  final PaperSummary paper;
+
+  /// True for new work citing the library, false for work the library cites.
+  final bool isRecent;
+  final List<String> because;
+}
+
 List<Map<String, dynamic>> _objects(Object? value) {
   if (value is! List) return const [];
   return value

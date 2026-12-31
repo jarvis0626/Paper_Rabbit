@@ -2,7 +2,9 @@ package com.paperrabbit.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -29,7 +31,8 @@ class PaperServiceGraphTests {
 		assertThat(graph.edges()).containsExactly(
 				new CitationGraphEdgeDto("W100", "W200", "cites"),
 				new CitationGraphEdgeDto("W200", "W100", "cites"),
-				new CitationGraphEdgeDto("W300", "W100", "cites"));
+				new CitationGraphEdgeDto("W300", "W100", "cites"),
+				new CitationGraphEdgeDto("W300", "W200", "cites"));
 		assertThat(graph.truncated()).isTrue();
 		assertThat(stored.get()).isSameAs(graph);
 	}
@@ -81,6 +84,16 @@ class PaperServiceGraphTests {
 		public PageResponse<PaperSummaryDto> getCitations(String paperId, int page, int pageSize) {
 			return new PageResponse<>(List.of(shared, summary("W300", "Citing paper")),
 					1, pageSize, 40, true);
+		}
+
+		@Override
+		public Map<String, List<String>> getReferenceIds(List<String> paperIds) {
+			return Map.of("W300", List.of("W200", "W999"));
+		}
+
+		@Override
+		public Map<String, List<String>> getCitingReferenceIds(List<String> paperIds, LocalDate since) {
+			throw new UnsupportedOperationException();
 		}
 
 		private static PaperSummaryDto summary(String id, String title) {

@@ -3,6 +3,8 @@ package com.paperrabbit.backend.controller;
 import java.util.List;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
@@ -20,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.paperrabbit.backend.dto.LibraryPaperDto;
 import com.paperrabbit.backend.dto.SavePaperRequest;
+import com.paperrabbit.backend.dto.SuggestionDto;
 import com.paperrabbit.backend.dto.UpdateLibraryPaperRequest;
 import com.paperrabbit.backend.library.ReadingStatus;
 import com.paperrabbit.backend.service.PaperLibraryService;
+import com.paperrabbit.backend.service.SuggestionService;
 
 @Validated
 @RestController
@@ -30,8 +34,10 @@ import com.paperrabbit.backend.service.PaperLibraryService;
 public class LibraryController {
 
 	private final PaperLibraryService libraryService;
+	private final SuggestionService suggestionService;
 
-	public LibraryController(PaperLibraryService libraryService) {
+	public LibraryController(PaperLibraryService libraryService, SuggestionService suggestionService) {
+		this.suggestionService = suggestionService;
 		this.libraryService = libraryService;
 	}
 
@@ -41,6 +47,12 @@ public class LibraryController {
 			@RequestParam(required = false) @Size(max = 80) String tag,
 			@RequestParam(required = false) @Size(max = 500) String q) {
 		return libraryService.list(status, tag, q);
+	}
+
+	/** Papers missing from the library that several saved papers point to. */
+	@GetMapping("/suggestions")
+	public List<SuggestionDto> suggestions(@RequestParam(defaultValue = "10") @Min(1) @Max(25) int limit) {
+		return suggestionService.suggest(limit);
 	}
 
 	@GetMapping("/{paperId}")

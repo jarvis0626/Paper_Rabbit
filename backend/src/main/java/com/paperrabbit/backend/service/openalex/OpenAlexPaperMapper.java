@@ -129,7 +129,7 @@ public class OpenAlexPaperMapper {
 		return List.copyOf(years);
 	}
 
-	private List<String> idList(JsonNode nodes) {
+	List<String> idList(JsonNode nodes) {
 		if (nodes == null || !nodes.isArray()) {
 			return List.of();
 		}

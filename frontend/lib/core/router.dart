@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/bookmarks_screen.dart';
+import '../features/library/suggestions_screen.dart';
 import '../features/graph_screen.dart';
 import '../features/home_screen.dart';
 import '../features/papers/presentation/paper_details_screen.dart';
@@ -25,6 +26,10 @@ final router = GoRouter(
         GoRoute(
           path: '/library',
           builder: (context, state) => const BookmarksScreen(),
+        ),
+        GoRoute(
+          path: '/library/suggestions',
+          builder: (context, state) => const SuggestionsScreen(),
         ),
         GoRoute(
           path: '/graph',

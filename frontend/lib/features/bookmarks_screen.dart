@@ -199,6 +199,13 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
         title: const Text('Research library'),
         actions: [
           IconButton(
+            tooltip: 'Papers you may be missing',
+            onPressed: () => context.push('/library/suggestions').then((_) {
+              if (mounted) setState(_reload);
+            }),
+            icon: const Icon(Icons.lightbulb_outline),
+          ),
+          IconButton(
             tooltip: 'Copy library as BibTeX',
             onPressed: _exportBibtex,
             icon: const Icon(Icons.ios_share),

@@ -41,6 +41,21 @@ class LibraryRepository {
     }
   }
 
+  Future<List<Suggestion>> suggestions() async {
+    try {
+      final response = await _dio.get<Object?>('/api/library/suggestions');
+      if (response.data is! List) {
+        throw const ApiException('The server returned an unexpected response.');
+      }
+      return (response.data! as List)
+          .whereType<Map>()
+          .map((item) => Suggestion.fromJson(item.cast<String, dynamic>()))
+          .toList();
+    } on DioException catch (error) {
+      throw _readException(error);
+    }
+  }
+
   Future<LibraryPaper?> get(String paperId) async {
     try {
       final response = await _dio.get<Object?>(

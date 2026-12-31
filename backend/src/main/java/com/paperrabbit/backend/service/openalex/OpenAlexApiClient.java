@@ -2,8 +2,11 @@ package com.paperrabbit.backend.service.openalex;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,6 +41,17 @@ public class OpenAlexApiClient implements PaperApiClient {
 	private static final String DETAIL_FIELDS = SUMMARY_FIELDS
 			+ ",publication_date,referenced_works,referenced_works_count,related_works,counts_by_year";
 
+	private static final int MAX_IDS_PER_REQUEST = 100;
+	private static final int MAX_CACHED_RESPONSES = 64;
+	private static final Duration CACHE_TIME = Duration.ofMinutes(10);
+
+	/** Moving around a graph asks for the same papers again and again. Oldest-used answers are dropped first. */
+	private final Map<URI, CachedResponse> cache = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<URI, CachedResponse> eldest) {
+			return size() > MAX_CACHED_RESPONSES;
+		}
+	});
 	private final RestClient restClient;
 	private final OpenAlexProperties properties;
 	private final OpenAlexPaperMapper mapper;
@@ -113,7 +127,7 @@ public class OpenAlexApiClient implements PaperApiClient {
 		}
 		URI uri = UriComponentsBuilder.fromPath("/works")
 				.queryParam("filter", "openalex:" + String.join("|", ids))
-				.queryParam("per_page", Math.min(ids.size(), 100))
+				.queryParam("per_page", Math.min(ids.size(), MAX_IDS_PER_REQUEST))
 				.queryParam("select", SUMMARY_FIELDS)
 				.build()
 				.encode()
@@ -135,6 +149,44 @@ public class OpenAlexApiClient implements PaperApiClient {
 		return List.copyOf(ordered);
 	}
 
+	@Override
+	public Map<String, List<String>> getReferenceIds(List<String> paperIds) {
+		Map<String, List<String>> references = new LinkedHashMap<>();
+		for (int from = 0; from < paperIds.size(); from += MAX_IDS_PER_REQUEST) {
+			List<String> batch = paperIds.subList(from, Math.min(from + MAX_IDS_PER_REQUEST, paperIds.size()));
+			references.putAll(referenceIds("openalex:" + String.join("|", batch)));
+		}
+		return references;
+	}
+
+	@Override
+	public Map<String, List<String>> getCitingReferenceIds(List<String> paperIds, LocalDate since) {
+		if (paperIds.isEmpty()) {
+			return Map.of();
+		}
+		List<String> ids = paperIds.subList(0, Math.min(paperIds.size(), MAX_IDS_PER_REQUEST));
+		return referenceIds("cites:" + String.join("|", ids) + ",from_publication_date:" + since);
+	}
+
+	private Map<String, List<String>> referenceIds(String filter) {
+		URI uri = UriComponentsBuilder.fromPath("/works")
+				.queryParam("filter", filter)
+				.queryParam("sort", "cited_by_count:desc")
+				.queryParam("per_page", MAX_IDS_PER_REQUEST)
+				.queryParam("select", "id,referenced_works")
+				.build()
+				.encode()
+				.toUri();
+		Map<String, List<String>> references = new LinkedHashMap<>();
+		for (JsonNode work : requireResults(get(uri, null))) {
+			String id = mapper.normalizeId(work.path("id").asString(null));
+			if (id != null) {
+				references.put(id, mapper.idList(work.get("referenced_works")));
+			}
+		}
+		return references;
+	}
+
 	private PageResponse<PaperSummaryDto> mapPage(JsonNode response, int page, int pageSize) {
 		JsonNode results = requireResults(response);
 		List<PaperSummaryDto> items = new ArrayList<>();
@@ -154,7 +206,20 @@ public class OpenAlexApiClient implements PaperApiClient {
 		return results;
 	}
 
+	private record CachedResponse(JsonNode body, long storedAt) {
+	}
+
 	private JsonNode get(URI uri, String paperId) {
+		CachedResponse cached = cache.get(uri);
+		if (cached != null && System.nanoTime() - cached.storedAt() < CACHE_TIME.toNanos()) {
+			return cached.body();
+		}
+		JsonNode body = fetch(uri, paperId);
+		cache.put(uri, new CachedResponse(body, System.nanoTime()));
+		return body;
+	}
+
+	private JsonNode fetch(URI uri, String paperId) {
 		RestClientResponseException lastResponseException = null;
 		for (int attempt = 1; attempt <= properties.maxAttempts(); attempt++) {
 			try {

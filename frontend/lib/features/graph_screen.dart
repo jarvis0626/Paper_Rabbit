@@ -25,6 +25,7 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
   bool _showTruncationNotice = true;
   bool _centered = false;
   bool _colorByField = false;
+  bool _showLinks = true;
 
   // Second-hop papers loaded by expanding a first-hop node.
   final _extraNodes = <CitationGraphNode>[];
@@ -107,6 +108,13 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
     }
   }
 
+  /// A citation between two papers around the focus paper, not to or from it.
+  bool _isNeighborLink(CitationGraphEdge edge, String rootId) =>
+      edge.sourceId != rootId &&
+      edge.targetId != rootId &&
+      _parentOf[edge.sourceId] != edge.targetId &&
+      _parentOf[edge.targetId] != edge.sourceId;
+
   static String _edgeKey(CitationGraphEdge e) => '${e.sourceId}>${e.targetId}';
 
   /// Opens the graph zoomed out with the focus paper in the middle of the screen.
@@ -172,7 +180,13 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
         .where(
           (edge) =>
               visibleIds.contains(edge.sourceId) &&
-              visibleIds.contains(edge.targetId),
+              visibleIds.contains(edge.targetId) &&
+              (!_isNeighborLink(edge, graph.rootId) ||
+                  // With a paper selected, only its own links, so they stand out.
+                  (_showLinks &&
+                      (_selected == null ||
+                          _selected!.id == edge.sourceId ||
+                          _selected!.id == edge.targetId))),
         )
         .toList();
     final layout = _GraphLayout.calculate(visibleNodes, _parentOf);
@@ -205,6 +219,13 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
                     label: const Text('Cited by'),
                     onSelected: (value) =>
                         setState(() => _showCitations = value),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    selected: _showLinks,
+                    avatar: const Icon(Icons.hub_outlined, size: 16),
+                    label: const Text('Links between papers'),
+                    onSelected: (value) => setState(() => _showLinks = value),
                   ),
                   const SizedBox(width: 8),
                   FilterChip(
@@ -286,6 +307,8 @@ class _GraphScreenState extends ConsumerState<GraphScreen> {
                           positions: layout.positions,
                           edges: visibleEdges,
                           color: Theme.of(context).colorScheme.outline,
+                          linkColor: Theme.of(context).colorScheme.primary,
+                          isLink: (edge) => _isNeighborLink(edge, graph.rootId),
                         ),
                       ),
                       for (final node in visibleNodes)
@@ -391,33 +414,57 @@ class _EdgePainter extends CustomPainter {
     required this.positions,
     required this.edges,
     required this.color,
+    required this.linkColor,
+    required this.isLink,
   });
 
   final Map<String, Offset> positions;
   final List<CitationGraphEdge> edges;
   final Color color;
+  final Color linkColor;
+  final bool Function(CitationGraphEdge edge) isLink;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.7)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final fill = Paint()
-      ..color = color.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-
     for (final edge in edges) {
       final source = positions[edge.sourceId];
       final target = positions[edge.targetId];
       if (source == null || target == null) continue;
-      final delta = target - source;
-      final distance = delta.distance;
-      if (distance == 0) continue;
-      final direction = delta / distance;
-      final start = source + direction * (_nodeWidth / 2);
-      final end = target - direction * (_nodeWidth / 2 + 5);
-      canvas.drawLine(start, end, paint);
+      if (source == target) continue;
+      final link = isLink(edge);
+      final tone = link ? linkColor : color;
+      final paint = Paint()
+        ..color = tone.withValues(alpha: link ? 0.35 : 0.7)
+        ..strokeWidth = link ? 1.5 : 2
+        ..style = PaintingStyle.stroke;
+      final fill = Paint()
+        ..color = tone.withValues(alpha: link ? 0.6 : 0.85)
+        ..style = PaintingStyle.fill;
+
+      final Offset end;
+      final Offset direction;
+      if ((target.dx - source.dx).abs() < _nodeWidth) {
+        // Papers in one column: bow out through the side facing away from the
+        // middle, or the line would run behind the cards between them.
+        final side = source.dx < size.width / 2 ? -1.0 : 1.0;
+        final edgeOffset = Offset(side * _nodeWidth / 2, 0);
+        final start = source + edgeOffset;
+        end = target + edgeOffset + Offset(side * 5, 0);
+        final reach = math.min(90.0, 30 + (target.dy - source.dy).abs() / 8);
+        final bend = Offset(end.dx + side * reach, (start.dy + end.dy) / 2);
+        canvas.drawPath(
+          Path()
+            ..moveTo(start.dx, start.dy)
+            ..quadraticBezierTo(bend.dx, bend.dy, end.dx, end.dy),
+          paint,
+        );
+        direction = (end - bend) / (end - bend).distance;
+      } else {
+        final delta = target - source;
+        direction = delta / delta.distance;
+        end = target - direction * (_nodeWidth / 2 + 5);
+        canvas.drawLine(source + direction * (_nodeWidth / 2), end, paint);
+      }
 
       final angle = math.atan2(direction.dy, direction.dx);
       const arrowSize = 10.0;
@@ -440,7 +487,8 @@ class _EdgePainter extends CustomPainter {
   bool shouldRepaint(covariant _EdgePainter oldDelegate) =>
       oldDelegate.positions != positions ||
       oldDelegate.edges != edges ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.linkColor != linkColor;
 }
 
 class _GraphNodeCard extends StatelessWidget {

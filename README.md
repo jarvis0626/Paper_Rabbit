@@ -69,8 +69,10 @@ The system uses live metadata from the [OpenAlex API](https://help.openalex.org/
    - Filter chips to toggle references or citations dynamically.
    - **2-hop expansion**: select a neighbor and tap *Expand* to load its own references and citing papers into outer columns, without losing the current view.
    - **Colour by field**: colour every node by the research field of its main OpenAlex topic, with a legend, to spot cross-disciplinary links.
+   - **Links between papers**: citations among the neighbours are drawn too, so clusters around the focus paper are visible.
 
 4. **Personal Research Library**:
+   - **Papers you may be missing**: finds work that several saved papers cite, and new work that cites several of them, and names the saved papers behind each suggestion. Ranking uses the number of links and lowers papers that everybody cites.
    - Save papers with one tap.
    - Multi-stage reading workflow states: `To read` (`UNREAD`), `Reading` (`READING`), `Read` (`COMPLETED`).
    - Custom research notes (Markdown-friendly) and user-defined tags.
@@ -469,6 +471,7 @@ User saves paper to library with status "READING", note "Important attention pap
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/library` | *None* (Query: `status`, `tag`, `q`) | Lists saved papers with optional workflow filters. |
 | `POST` | `/api/library` | `SavePaperRequest` JSON | Saves or updates a paper in the library. |
+| `GET` | `/api/library/suggestions` | *None* (Query: `limit`, default 10 per kind) | Papers missing from the library that at least two saved papers cite, or recent ones citing at least two of them, each with the saved papers it is linked to. |
 | `GET` | `/api/library/{paperId}` | *None* | Retrieves a specific saved paper by ID. |
 | `PUT` | `/api/library/{paperId}` | `UpdateLibraryPaperRequest` JSON | Updates reading status, notes, and tags. |
 | `DELETE`| `/api/library/{paperId}` | *None* | Removes a paper from the personal library. |
